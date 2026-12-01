@@ -15,6 +15,10 @@ class BangumiClient {
   BangumiClient._();
 
   static final BangumiClient instance = BangumiClient._();
+  static const _searchBudget = Duration(seconds: 18);
+  static const _mirrorAttemptBudget = Duration(seconds: 5);
+  static const _mirrorCooldown = Duration(minutes: 2);
+  final _failedSearchMirrors = Expando<Map<String, DateTime>>();
 
   Future<dynamic> get(
     String url, {
@@ -166,56 +170,117 @@ class BangumiClient {
       if (secondary != null) attempts.add(secondary);
       attempts.add(route.official);
     }
+    final dio = DioFactory.apiDio;
+    final cooling = _failedSearchMirrors[dio] ??= {};
+    final now = DateTime.now();
+    cooling.removeWhere((_, until) => !until.isAfter(now));
+    if (route.isSearch) {
+      attempts.removeWhere((target) =>
+          target != null &&
+          target != route.official &&
+          cooling.containsKey(target.host));
+    }
+    final elapsed = Stopwatch()..start();
     for (var i = 0; i < attempts.length; i++) {
       final target = attempts[i];
+      final host =
+          target?.host ?? Uri.parse(ApiEndpoints.bangumiMirrorDomain).host;
+      final publicMirror = target != null && target != route.official;
       try {
         if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
-        final response = await DioFactory.apiDio.request(
-          (target ?? route.official).toString(),
-          data: data,
-          queryParameters: queryParameters,
-          cancelToken: cancelToken,
-          options: Options(
-            method: method,
-            extra: target == null
-                ? null
-                : {DioFactory.bypassBangumiMirrorExtra: true},
-            headers: _headers(
-              requiresAuth: false,
-              url: route.official.toString(),
-              method: method,
+        final url = (target ?? route.official).toString();
+        Future<Response<dynamic>> dispatch(CancelToken? token) => dio.request(
+              url,
               data: data,
-              includeSyncToken: false,
-              signMirrorRequest: target == null,
-            ),
-          ),
-        );
+              queryParameters: queryParameters,
+              cancelToken: token,
+              options: Options(
+                method: method,
+                followRedirects: !publicMirror,
+                extra: target == null
+                    ? null
+                    : {DioFactory.bypassBangumiMirrorExtra: true},
+                headers: _headers(
+                  requiresAuth: false,
+                  url: route.official.toString(),
+                  method: method,
+                  data: data,
+                  includeSyncToken: false,
+                  signMirrorRequest: target == null,
+                ),
+              ),
+            );
+        final response = route.isSearch
+            ? await _searchAttempt(
+                dispatch,
+                url,
+                cancelToken,
+                _searchBudget - elapsed.elapsed,
+                last: i == attempts.length - 1,
+              )
+            : await dispatch(cancelToken);
         route.validate(response.data);
+        if (route.isSearch) {
+          cooling.remove(host);
+          KazumiLogger().i('Bangumi public search succeeded: $host');
+        }
         return response.data;
       } on DioException catch (e) {
         if (cancelToken?.isCancelled == true) {
           throw await NetworkErrorMapper.mapException(
               cancelToken!.cancelError!);
         }
-        if (i == attempts.length - 1 || !BangumiPublicRoute.canRetry(e)) {
-          throw await NetworkErrorMapper.mapException(e);
+        final status = e.response?.statusCode ?? 0;
+        final canRetry = BangumiPublicRoute.canRetry(e) ||
+            (publicMirror && status >= 300 && status < 400);
+        if (route.isSearch && publicMirror && canRetry) {
+          cooling[host] = DateTime.now().add(_mirrorCooldown);
         }
-        KazumiLogger().w('Bangumi public fallback: ${route.official.path} '
-            '${e.type.name}/${e.response?.statusCode ?? "-"} -> '
-            '${attempts[i + 1]!.host}');
+        final next = i < attempts.length - 1 && canRetry
+            ? ' -> ${attempts[i + 1]!.host}'
+            : '';
+        KazumiLogger().w('Bangumi public request: ${route.official.path} $host '
+            '${e.type.name}/${e.response?.statusCode ?? "-"}$next');
+        if (next.isEmpty) throw await NetworkErrorMapper.mapException(e);
       } on FormatException catch (e, stack) {
         if (cancelToken?.isCancelled == true) {
           throw await NetworkErrorMapper.mapException(
               cancelToken!.cancelError!);
         }
-        if (i == attempts.length - 1) {
-          throw NetworkErrorMapper.parse(e, stack);
+        if (route.isSearch && publicMirror) {
+          cooling[host] = DateTime.now().add(_mirrorCooldown);
         }
-        KazumiLogger().w('Bangumi public fallback: ${route.official.path} '
-            'invalid response -> ${attempts[i + 1]!.host}');
+        final next =
+            i < attempts.length - 1 ? ' -> ${attempts[i + 1]!.host}' : '';
+        KazumiLogger().w('Bangumi public request: ${route.official.path} $host '
+            'invalid response$next');
+        if (next.isEmpty) throw NetworkErrorMapper.parse(e, stack);
       }
     }
     throw StateError('Public Bangumi route has no attempts');
+  }
+
+  Future<Response<dynamic>> _searchAttempt(
+    Future<Response<dynamic>> Function(CancelToken) dispatch,
+    String url,
+    CancelToken? caller,
+    Duration remaining, {
+    required bool last,
+  }) async {
+    final attempt = CancelToken();
+    final budget = last || remaining < _mirrorAttemptBudget
+        ? remaining
+        : _mirrorAttemptBudget;
+    DioException timeout() => DioException.receiveTimeout(
+          timeout: budget.isNegative ? Duration.zero : budget,
+          requestOptions: RequestOptions(path: url, method: 'POST'),
+        );
+    if (budget <= Duration.zero) throw timeout();
+    caller?.whenCancel.then((error) => attempt.cancel(error.error));
+    return dispatch(attempt).timeout(budget, onTimeout: () {
+      attempt.cancel('Bangumi search deadline');
+      throw timeout();
+    });
   }
 
   Map<String, dynamic> _headers({

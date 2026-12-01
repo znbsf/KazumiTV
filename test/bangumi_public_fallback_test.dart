@@ -121,7 +121,7 @@ void main() {
           '$_next/p1/$kind/123/comments?limit=20&offset=40',
           queryParameters: {'extra': 'kept'});
       expect(adapter.requests.single.uri.host,
-          _signed ? 'api.kazumi.fyi' : 'next.bangumi.lat');
+          _signed ? 'api.kazumi.fyi' : 'next.bgm.lat');
       expect(adapter.requests.single.uri.queryParameters,
           {'limit': '20', 'offset': '40', 'extra': 'kept'});
       expect(adapter.requests.single.headers['Authorization'], isNull);
@@ -145,7 +145,7 @@ void main() {
     final data = await BangumiClient.instance.get('$_next/p1/subjects/38326');
     expect(data['id'], 38326);
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'next.bangumi.lat', 'next.bgm.tv']);
+        ['api.kazumi.fyi', 'next.bgm.lat', 'next.bgm.tv']);
     for (final o in adapter.requests) {
       expect(o.headers['Authorization'], isNull);
       expect(o.headers['X-Signature'], isNull);
@@ -160,7 +160,7 @@ void main() {
     await BangumiClient.instance.get('https://api.bgm.tv/v0/episodes',
         queryParameters: {'subject_id': 38326, 'offset': 100, 'limit': 100});
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'api.bangumi.lat']);
+        ['api.kazumi.fyi', 'api.bgm.lat']);
     expect(adapter.requests.last.uri.queryParameters,
         {'subject_id': '38326', 'offset': '100', 'limit': '100'});
   });
@@ -276,7 +276,7 @@ void main() {
     };
     expect((await BangumiApi.getBangumiMirrorPopularSubjects()).single.id, 1);
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'next.bangumi.lat']);
+        ['api.kazumi.fyi', 'next.bgm.lat']);
     expect(adapter.requests.last.uri.path, '/p1/trending/subjects');
     expect(adapter.requests.last.uri.queryParameters,
         {'type': '2', 'limit': '24', 'offset': '0'});
@@ -287,7 +287,7 @@ void main() {
             .id,
         1);
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'next.bangumi.lat', 'next.bangumi.lat']);
+        ['api.kazumi.fyi', 'next.bgm.lat', 'next.bgm.lat']);
     expect(adapter.requests.last.uri.path, '/p1/trending/subjects');
     expect(adapter.requests.last.uri.queryParameters,
         {'type': '2', 'limit': '24', 'offset': '24'});
@@ -320,7 +320,7 @@ void main() {
         (await BangumiApi.getBangumiMirrorPopularSubjects(limit: 12)).single.id,
         3);
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'next.bangumi.lat', 'next.bgm.tv']);
+        ['api.kazumi.fyi', 'next.bgm.lat', 'next.bgm.tv']);
     for (final request in adapter.requests.skip(1)) {
       expect(request.method, 'GET');
       expect(request.uri.path, '/p1/trending/subjects');
@@ -336,7 +336,7 @@ void main() {
     adapter.respond = (_, __) => _Status(503);
     expect(await BangumiApi.getBangumiMirrorPopularSubjects(), isEmpty);
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'next.bangumi.lat', 'next.bgm.tv']);
+        ['api.kazumi.fyi', 'next.bgm.lat', 'next.bgm.tv']);
     expect(adapter.requests.every((o) => o.method == 'GET'), isTrue);
   });
 
@@ -365,10 +365,10 @@ void main() {
     expect(await file.readAsString(), before);
     expect(adapter.requests.map((o) => o.uri.host), [
       'api.kazumi.fyi',
-      'next.bangumi.lat',
+      'next.bgm.lat',
       'next.bgm.tv',
       'api.kazumi.fyi',
-      'next.bangumi.lat',
+      'next.bgm.lat',
       'next.bgm.tv',
     ]);
   });
@@ -389,7 +389,7 @@ void main() {
             tag: '冒险', limit: 24, offset: 24),
         hasLength(1));
     expect(adapter.requests.map((o) => o.uri.host),
-        ['api.kazumi.fyi', 'api.bangumi.lat', 'api.bangumi.lat']);
+        ['api.kazumi.fyi', 'api.bgm.lat', 'api.bgm.lat']);
     expect(adapter.requests.last.uri.queryParameters,
         {'limit': '24', 'offset': '24'});
     final body = jsonDecode(adapter.bodies.last);
@@ -441,7 +441,7 @@ void main() {
     final body = jsonDecode(adapter.bodies.last);
     expect(body['filter']['air_date'], ['>=2025-01-01', '<2025-04-01']);
     expect(body['filter']['tag'], ['日本']);
-    expect(adapter.requests.last.uri.host, 'api.bangumi.lat');
+    expect(adapter.requests.last.uri.host, 'api.bgm.lat');
   });
 
   test('past season fallback discards page one when page two fails', () async {
@@ -463,8 +463,8 @@ void main() {
     expect(searches.map((o) => o.uri.queryParameters['offset']),
         ['0', '20', '20', '20']);
     expect(searches.map((o) => o.uri.host), [
-      'api.bangumi.lat',
-      'api.bangumi.lat',
+      'api.bgm.lat',
+      'api.bgm.lat',
       'bgmapi.anibt.net',
       'api.bgm.tv',
     ]);

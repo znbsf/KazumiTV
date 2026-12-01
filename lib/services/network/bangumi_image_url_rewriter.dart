@@ -9,7 +9,8 @@ abstract final class BangumiImageUrlRewriter {
   static String sized(String url, int width) {
     final uri = Uri.tryParse(url);
     if (uri == null || !_isHttp(uri)) return url;
-    if (uri.host == 'lain.bgm.tv' || uri.host == 'lain.bangumi.lat') {
+    if (const {'lain.bgm.tv', 'lain.bangumi.lat', 'lain.bgm.lat'}
+        .contains(uri.host)) {
       if (uri.path.startsWith('/pic/cover/')) {
         return uri.replace(path: '/r/$width${uri.path}').toString();
       }
