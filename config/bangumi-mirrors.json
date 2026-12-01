@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "v0": "https://api.bgm.lat",
+  "secondarySearch": "https://bgmapi.anibt.net",
+  "p1": "https://next.bgm.lat"
+}
