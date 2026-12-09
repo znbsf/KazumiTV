@@ -1,25 +1,31 @@
 import 'package:dio/dio.dart';
 import 'package:kazumi/request/config/api_endpoints.dart';
+import 'package:kazumi/request/config/bangumi_mirror_config.dart';
+import 'package:kazumi/services/network/bangumi_mirror_feed.dart';
 import 'package:kazumi/request/core/network_exception.dart';
 
 /// Only anonymous, read-only endpoints with a compatible public response.
 /// Account endpoints and Kazumi-specific APIs must never enter this route.
 class BangumiPublicRoute {
-  const BangumiPublicRoute(this.official, this.mirror, this.isComments);
+  const BangumiPublicRoute(
+    this.official,
+    this.mirror,
+    this.isComments,
+    this.secondarySearchMirror,
+  );
 
   final Uri official;
   final Uri mirror;
   final bool isComments;
+  final Uri? secondarySearchMirror;
 
-  Uri? get secondarySearchMirror =>
-      official.host == Uri.parse(ApiEndpoints.bangumiAPIDomain).host &&
-              official.path == '/v0/search/subjects'
-          ? Uri.parse(ApiEndpoints.bangumiSearchFallbackMirrorDomain).replace(
-              path: official.path,
-              query: official.hasQuery ? official.query : null)
-          : null;
+  bool get isSearch => official.path == '/v0/search/subjects';
 
-  static BangumiPublicRoute? match(String url, String method) {
+  static BangumiPublicRoute? match(
+    String url,
+    String method, {
+    BangumiMirrorConfig? mirrors,
+  }) {
     final uri = Uri.parse(url);
     if (uri.scheme != 'https' || uri.port != 443 || uri.userInfo.isNotEmpty) {
       return null;
@@ -44,11 +50,16 @@ class BangumiPublicRoute {
                             .hasMatch(uri.path) ||
                         uri.path == '/v0/episodes'));
     if (!allowed) return null;
-    final mirror = Uri.parse(next
-            ? ApiEndpoints.bangumiNextMirrorDomain
-            : ApiEndpoints.bangumiSearchMirrorDomain)
+    final config = mirrors ?? BangumiMirrorFeed.instance.current;
+    Uri at(String origin) => Uri.parse(origin)
         .replace(path: uri.path, query: uri.hasQuery ? uri.query : null);
-    return BangumiPublicRoute(uri, mirror, comments);
+    final secondary = config.secondarySearch;
+    return BangumiPublicRoute(
+      uri,
+      at(next ? config.p1 : config.v0),
+      comments,
+      method == 'POST' && secondary != null ? at(secondary) : null,
+    );
   }
 
   static bool canRetry(Object error) {
@@ -83,8 +94,9 @@ class BangumiPublicRoute {
     if (path == '/p1/calendar') {
       valid = data is Map &&
           List.generate(7, (i) => '${i + 1}').every((day) => data[day] is List);
-    } else if (path == '/v0/search/subjects' ||
-        path == '/v0/episodes' ||
+    } else if (isSearch) {
+      valid = data is Map && data['data'] is List;
+    } else if (path == '/v0/episodes' ||
         path == '/p1/trending/subjects' ||
         path.startsWith('/p1/subjects/') && isComments) {
       valid = data is Map &&

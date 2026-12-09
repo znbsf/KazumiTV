@@ -79,8 +79,7 @@ void main() {
     expect(adapter.requests, hasLength(1));
     final request = adapter.requests.single;
     expect(request.method, 'POST');
-    expect(request.uri.host,
-        hasCredentials ? 'api.kazumi.fyi' : 'api.bangumi.lat');
+    expect(request.uri.host, hasCredentials ? 'api.kazumi.fyi' : 'api.bgm.lat');
     expect(request.uri.scheme, 'https');
     expect(request.uri.path, '/v0/search/subjects');
     expect(request.uri.queryParameters,
@@ -195,7 +194,7 @@ void main() {
     );
     expect(adapter.requests.map((request) => request.uri.host), [
       if (hasCredentials) 'api.kazumi.fyi',
-      'api.bangumi.lat',
+      'api.bgm.lat',
       'bgmapi.anibt.net',
       'api.bgm.tv',
     ]);
@@ -203,7 +202,7 @@ void main() {
 
   test('secondary search mirror recovers while preserving body and pagination',
       () async {
-    adapter.unavailableHosts.addAll(['api.kazumi.fyi', 'api.bangumi.lat']);
+    adapter.unavailableHosts.addAll(['api.kazumi.fyi', 'api.bgm.lat']);
     final payload = {
       'keyword': '凉宫春日',
       'sort': 'heat',
@@ -214,7 +213,7 @@ void main() {
     await BangumiClient.instance.post(endpoint, data: payload);
     expect(adapter.requests.map((o) => o.uri.host), [
       if (hasCredentials) 'api.kazumi.fyi',
-      'api.bangumi.lat',
+      'api.bgm.lat',
       'bgmapi.anibt.net',
     ]);
     expect(adapter.requests.last.uri.queryParameters,
@@ -222,6 +221,19 @@ void main() {
     expect(jsonDecode(adapter.bodies.last), payload);
     expect(adapter.requests.last.headers['Authorization'], isNull);
     expect(adapter.requests.last.headers['X-Signature'], isNull);
+  });
+
+  test('a failing public mirror is skipped on the next search', () async {
+    adapter.unavailableHosts.addAll(['api.kazumi.fyi', 'api.bgm.lat']);
+    await BangumiClient.instance.post(endpoint, data: {'keyword': 'first'});
+    expect(adapter.requests.any((request) => request.uri.host == 'api.bgm.lat'),
+        isTrue);
+    adapter.requests.clear();
+    await BangumiClient.instance.post(endpoint, data: {'keyword': 'second'});
+    expect(adapter.requests.map((request) => request.uri.host), [
+      if (hasCredentials) 'api.kazumi.fyi',
+      'bgmapi.anibt.net',
+    ]);
   });
 
   test('certificate failure is surfaced without retry or route changes',

@@ -4,7 +4,7 @@ import 'package:kazumi/services/network/bangumi_image_url_rewriter.dart';
 void main() {
   group('BangumiImageUrlRewriter', () {
     group('sized', () {
-      for (final host in ['lain.bgm.tv', 'lain.bangumi.lat']) {
+      for (final host in ['lain.bgm.tv', 'lain.bangumi.lat', 'lain.bgm.lat']) {
         test('$host bounds original covers, including GIFs', () {
           for (final extension in ['jpg', 'gif']) {
             final url = 'https://$host/pic/cover/l/cover.$extension?q=1#frame';

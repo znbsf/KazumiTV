@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -6,6 +8,7 @@ import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/services/network/proxy_manager.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/services/network/bangumi_mirror_feed.dart';
 
 class ProxySettingsPage extends StatefulWidget {
   const ProxySettingsPage({super.key});
@@ -42,6 +45,7 @@ class _ProxySettingsPageState extends State<ProxySettingsPage> {
             enableGitProxy: GStorage.getSetting(SettingsKeys.enableGitProxy),
             onBangumiChanged: (value) async {
               await GStorage.putSetting(SettingsKeys.enableBangumiProxy, value);
+              if (value) unawaited(BangumiMirrorFeed.instance.refresh());
               if (mounted) setState(() {});
             },
             onGitChanged: (value) async {
