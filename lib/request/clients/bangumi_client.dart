@@ -76,6 +76,7 @@ class BangumiClient {
       return _publicRequest(
         route,
         'POST',
+        interactiveSearch: true,
         first: !_hasMirrorCredentials ? route.mirror : null,
         data: data,
         queryParameters: queryParameters,
@@ -154,6 +155,7 @@ class BangumiClient {
   Future<dynamic> _publicRequest(
     BangumiPublicRoute route,
     String method, {
+    bool interactiveSearch = false,
     Uri? first,
     Object? data,
     Map<String, dynamic>? queryParameters,
@@ -174,7 +176,7 @@ class BangumiClient {
     final cooling = _failedSearchMirrors[dio] ??= {};
     final now = DateTime.now();
     cooling.removeWhere((_, until) => !until.isAfter(now));
-    if (route.isSearch) {
+    if (interactiveSearch) {
       attempts.removeWhere((target) =>
           target != null &&
           target != route.official &&
@@ -210,7 +212,7 @@ class BangumiClient {
                 ),
               ),
             );
-        final response = route.isSearch
+        final response = interactiveSearch
             ? await _searchAttempt(
                 dispatch,
                 url,
@@ -220,7 +222,7 @@ class BangumiClient {
               )
             : await dispatch(cancelToken);
         route.validate(response.data);
-        if (route.isSearch) {
+        if (interactiveSearch) {
           cooling.remove(host);
           KazumiLogger().i('Bangumi public search succeeded: $host');
         }
@@ -230,10 +232,13 @@ class BangumiClient {
           throw await NetworkErrorMapper.mapException(
               cancelToken!.cancelError!);
         }
+        if (e.type == DioExceptionType.cancel) {
+          throw await NetworkErrorMapper.mapException(e);
+        }
         final status = e.response?.statusCode ?? 0;
         final canRetry = BangumiPublicRoute.canRetry(e) ||
             (publicMirror && status >= 300 && status < 400);
-        if (route.isSearch && publicMirror && canRetry) {
+        if (interactiveSearch && publicMirror && canRetry) {
           cooling[host] = DateTime.now().add(_mirrorCooldown);
         }
         final next = i < attempts.length - 1 && canRetry
@@ -247,7 +252,7 @@ class BangumiClient {
           throw await NetworkErrorMapper.mapException(
               cancelToken!.cancelError!);
         }
-        if (route.isSearch && publicMirror) {
+        if (interactiveSearch && publicMirror) {
           cooling[host] = DateTime.now().add(_mirrorCooldown);
         }
         final next =
