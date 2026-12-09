@@ -3,13 +3,15 @@
 为 Android TV 和遥控器设计的动画浏览与播放应用。
 基于 **[Predidit/Kazumi](https://github.com/Predidit/Kazumi)**：延续上游的 Flutter/Dart 业务、规则与 media-kit 播放能力，结合本仓库原生 TV 版本的布局和交互工作，形成当前 Flutter TV 融合版。**本项目是独立衍生项目，不是上游官方 TV 版本。**
 
-[下载 0.4.8 正式版](https://github.com/znbsf/KazumiTV/releases/tag/v0.4.8) · [版本记录](CHANGELOG.md) · [构建说明](docs/TV_BUILD_AND_RELEASE.md)
+[下载 0.4.9 正式版](https://github.com/znbsf/KazumiTV/releases/tag/v0.4.9) · [版本记录](CHANGELOG.md) · [构建说明](docs/TV_BUILD_AND_RELEASE.md)
 
 维护入口：[当前项目状态](docs/PROJECT-STATUS.md) · [开发经验](docs/ENGINEERING-LESSONS.md)
 
 ## 可以做什么
 
-0.4.8 已发布，修复缓存播放并完善失败恢复：
+0.4.9 更新了 Bangumi 搜索镜像。电视连不上 GitHub 时，应用会继续使用最近一次有效配置或内置地址。
+
+0.4.8 的缓存播放和失败恢复改进：
 
 - 修复完整 MP4 缓存续播、前后拖动及再次播放时可能黑屏的问题。缓存失败后可关闭缓存并保留进度重试；离线入口可关闭并返回，已有文件保留。
 - 弹幕超时与 429 分别提示，可关闭当前弹幕并保存默认关闭；之后播放不再自动请求，手动成功选取可恢复开启。
