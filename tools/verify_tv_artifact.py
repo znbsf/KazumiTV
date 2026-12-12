@@ -43,7 +43,7 @@ def main():
         app = z.read('lib/' + a.abi + '/libapp.so')
         assert b'KAZUMI_TV_PERF' not in app, 'Diagnostic probe marker present'
         for marker in (b'RECOVERY_QA ', b'FEATURE_QA ', b'LIFECYCLE_QA ',
-                       b'HEALTH_NAV_QA ', b'NAV_QA focus ', b'PHONE_NAV_QA '):
+                       b'HEALTH_NAV_QA ', b'NAV_QA focus ', b'PHONE_NAV_QA ', b'GECKO_QA '):
             assert marker not in app, 'Internal QA entry marker present: ' + marker.decode()
         mpv = z.read('lib/' + a.abi + '/libmpv.so')
     receipt = dict(source_sha=a.source_sha, apk=a.apk.name, sha256=hashlib.sha256(a.apk.read_bytes()).hexdigest(),

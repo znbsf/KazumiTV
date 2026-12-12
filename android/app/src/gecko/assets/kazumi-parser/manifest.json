@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Kazumi TV media discovery",
+  "version": "1.0.2",
+  "browser_specific_settings": {"gecko": {"id": "parser@kazumi.local"}},
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "js": ["media.js"]
+    },
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "all_frames": true,
+      "world": "MAIN",
+      "run_at": "document_start",
+      "js": ["manifest-response.js"]
+    }
+  ]
+}

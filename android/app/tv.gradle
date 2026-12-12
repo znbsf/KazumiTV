@@ -51,7 +51,7 @@ android {
             } else {
                 applicationIdSuffix '.tv'
             }
-            minSdkVersion 24
+            minSdkVersion(project.findProperty("kazumiTvGecko") == "true" ? 26 : 24)
             manifestPlaceholders = [kazumiTvLabel: tvLabel]
             buildConfigField 'boolean', 'IS_TV_BUILD', 'true'
             if (tvSigned) signingConfig signingConfigs.tvRelease

@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:kazumi/services/platform/tv_mode.dart';
+import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/webview/video/impl/video_gecko_impl.dart';
 import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 import 'package:kazumi/services/platform/webview_feature_service.dart';
@@ -23,10 +27,24 @@ class WebViewVideoSourceService implements IVideoSourceService {
         _nestedPageTimeout = nestedPageTimeout,
         _cleanupTimeout = cleanupTimeout,
         _diagnosticSink = diagnosticSink,
-        _controllerFactory =
-            controllerFactory ?? VideoWebviewControllerFactory.getController;
+        _controllerFactory = controllerFactory;
 
-  final VideoWebviewController Function() _controllerFactory;
+  final VideoWebviewController Function()? _controllerFactory;
+
+  Future<bool> _prepareParser() async {
+    // A private GeckoSession cannot inherit the WebView proxy override.
+    if (_controllerFactory == null &&
+        Platform.isAndroid &&
+        TvMode.enabled &&
+        !GStorage.getSetting(SettingsKeys.proxyEnable) &&
+        await VideoGeckoImpl.prepare() &&
+        !GStorage.getSetting(SettingsKeys.proxyEnable)) {
+      return true;
+    }
+    await _prepareFeatures();
+    return false;
+  }
+
   final Future<void> Function() _prepareFeatures;
   final Duration _cleanupTimeout;
   final Duration _nestedPageTimeout;
@@ -158,17 +176,27 @@ class WebViewVideoSourceService implements IVideoSourceService {
     StreamSubscription<VideoParserEvent>? parserSubscription;
     final parserResult = Completer<VideoParserEvent>();
     try {
+      if (_webview is VideoGeckoImpl &&
+          GStorage.getSetting(SettingsKeys.proxyEnable)) {
+        await _retireWebview();
+        request.throwIfNotCurrent(_activeRequest);
+      }
       if (_webview == null) {
         // Probe only on first use. A cancelled request must not create a
         // controller when the process-wide feature result arrives later.
-        await Future.any<void>([_prepareFeatures(), request.cancelled]).timeout(
-            timeout,
+        final gecko = await Future.any<bool>([
+          _prepareParser(),
+          request.cancelled.then((_) => false),
+        ]).timeout(timeout,
             onTimeout: () => throw VideoSourceTimeoutException(timeout));
         request.throwIfNotCurrent(_activeRequest);
         if (pageClock.elapsed >= timeout) {
           throw VideoSourceTimeoutException(timeout);
         }
-        final webview = _controllerFactory();
+        final webview = gecko
+            ? VideoGeckoImpl()
+            : (_controllerFactory ??
+                VideoWebviewControllerFactory.getController)();
         try {
           await Future.any<void>([
             webview.init(),

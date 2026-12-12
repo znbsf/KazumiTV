@@ -1,4 +1,13 @@
 pluginManagement {
+    // Only the optional GeckoView build needs the newer SDK/Gradle toolchain.
+    if (providers.gradleProperty("kazumiTvGecko").orNull == "true") {
+        resolutionStrategy.eachPlugin {
+            if (requested.id.id == "com.android.application") useVersion("9.1.0")
+            if (requested.id.id in ["org.jetbrains.kotlin.android", "org.jetbrains.kotlin.plugin.compose"]) {
+                useVersion("2.4.21")
+            }
+        }
+    }
     def flutterSdkPath = {
         def properties = new Properties()
         file("local.properties").withInputStream { properties.load(it) }
@@ -25,3 +34,18 @@ plugins {
 }
 
 include ":app"
+
+// flutter_inappwebview_android 1.1.3 references an AGP 9-removed default
+// ProGuard file. Adapt the pinned plugin in this build only, never the Pub cache.
+if (providers.gradleProperty("kazumiTvGecko").orNull == "true") {
+    def plugin = project(":flutter_inappwebview_android")
+    def local = file("../build/gecko/inappwebview")
+    def original = plugin.projectDir
+    copy {
+        from(original) { include "src/**", "proguard-rules.pro" }
+        into local
+    }
+    new File(local, "build.gradle").text = new File(original, "build.gradle").text
+        .replace("proguard-android.txt", "proguard-android-optimize.txt")
+    plugin.projectDir = local
+}

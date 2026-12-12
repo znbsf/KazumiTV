@@ -83,6 +83,13 @@ abstract class VideoWebviewController<T> {
       _videoParserEventController.stream;
 
   @protected
+  void notifyVideoSourceError(Object error) {
+    if (!_videoParserEventController.isClosed) {
+      _videoParserEventController.addError(error);
+    }
+  }
+
+  @protected
   void notifyVideoSourceResolved(
     String url, {
     VideoSourceFormat format = VideoSourceFormat.auto,
