@@ -1,3 +1,12 @@
+## 2026-12-12：独立 GeckoView 播放页解析试验
+
+- `codex/tv-geckoview` 从 `e62b3be8` 分出。`0c5970c6` 给 TV 增加 `kazumiTvGecko=true` 构建选项，打包 GeckoView 162.0.20261204170453，最低 Android 8。常规 TV 构建仍以 Android 7 为最低版本，保留系统 WebView。解析时才创建 GeckoRuntime，每次加载独占私密会话和离屏画面，换集、取消或完成时释放。Gecko 初始化不可用、启用应用代理时走系统解析器。媒体播放仍由原播放器负责。
+- 本地 QA 构建入口为 [build_gecko.ps1](../tools/qa/build_gecko.ps1)，使用 Flutter 3.47.3、JDK 21、外部 Gradle 9.6.1、Android SDK 37.2 和 Build Tools 37.0.0。普通入口使用 `lib/main.dart`，`-Probe` 仅用于模拟器调试，配合 [gecko_fixture.py](../tools/qa/gecko_fixture.py) 和合成无声 MP4，反向转发本机 18657。测试包名为 `com.znbsf.kazumi.fluttertv.remoteqa`，仅使用公开测试签名。项目 Gradle wrapper、Pub 缓存源码、规则目录和依赖锁未改动。
+- Android 9 AOSP x86_64 模拟器使用 720p TV 硬件配置、系统 WebView 66.0.3359.158。相同测试页在系统解析器出现语法错误并超时，GeckoView 冷启动约 1.44 秒解析，首帧 640×360，6 秒后进度 5.96 秒。跨站 iframe、blob 视频的 XHR GET 清单、POST 清单正文及相对路径补全均通过。71 项定向测试通过，4 个重点 Dart 文件静态检查无问题，两个扩展脚本通过 Node 语法检查。
+- 以规则页面输入调试入口，使用实际解析服务与静音播放器。giriGiriLove 2.7 的《愚者之夜》第 1 集在 GeckoView 下两次报告 1920×1080 首帧，6 秒后进度均为 5.88 秒。低清采集及控件树核对了片头画面和首帧状态。相同输入在旧系统 WebView 也可播放，6 秒后进度 6.05 秒。此结果不能证明该线路需要 GeckoView。MXdm 得到清单地址后无首帧，同一页面列出的清单从电脑请求返回 404。七色番的嵌套播放器仍超时。稀饭动漫在本机网络上返回 403 地区限制。花子 G 线、花子 JP 本次未解析成功。
+- 页面尺寸从 0×0 修正为 980×551。早期固定 RGBA 缓冲在模拟器上发生格式不匹配，改用 PRIVATE 后未再复现。快速关闭会话时仍可见 Gecko 内部 SessionStore 和 ContentDelegate 的控制台报错，本轮未观察到影响后续加载。没有做长时间播放、内存压力或真机兼容性验收。
+- `7183eb4d` 将 Gecko 构建中旧插件的编译 SDK 下限调到 36，满足 AndroidX 和 flutter_plugin_android_lifecycle。以此代码生成普通入口的 `0.4.10-gecko.1` QA 包，x86_64 为 131,734,584 字节，armeabi-v7a 为 121,654,914 字节。两个包均核对测试证书、TV 入口、ABI、Gecko 库及扩展、内部测试标记。x86_64 包安装后 SHA-256 匹配，启动到使用约定页，未在普通入口走完选片、播放流程。ARMv7 未安装。另用原 Gradle 8.14.5 wrapper 离线构建关闭 Gecko 选项的 TV x86_64 debug 包成功，核对 minSdk 24 且无 libxul、omni.ja、解析扩展。日志、低清采集、控件树和验证回执仅留本地 `artifacts/gecko-20261212/`，模拟器与临时测试服务均已退出。未操作电视、推送或发布。
+
 ## 2026-12-12：跟进上游规则 API 10
 
 - 在本地整合分支 `codex/tv-polish-1212` 上对照 [Kazumi 289c0e20](https://github.com/Predidit/Kazumi/commit/289c0e20456a3adf6d5fcef7bcd73c092c0f50ea) 和 [KazumiRules 27e058d](https://github.com/Predidit/KazumiRules/tree/27e058d243d7f14ecf3ec14407724b3c314d1416)。相对 11 月 12 日目录 `2967d7b`，新增 bnl、xzh、huazidm，giriGiriLove 从 2.6 升至 2.7，LMM 从 2.3 升至 2.6，9 条退出目录，当前共 12 条。沿用上游仓库，未内置规则或自动移除本地条目。
