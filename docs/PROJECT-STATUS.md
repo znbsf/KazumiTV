@@ -1,3 +1,10 @@
+## 2026-12-12：跟进上游规则 API 10
+
+- 在本地整合分支 `codex/tv-polish-1212` 上对照 [Kazumi 289c0e20](https://github.com/Predidit/Kazumi/commit/289c0e20456a3adf6d5fcef7bcd73c092c0f50ea) 和 [KazumiRules 27e058d](https://github.com/Predidit/KazumiRules/tree/27e058d243d7f14ecf3ec14407724b3c314d1416)。相对 11 月 12 日目录 `2967d7b`，新增 bnl、xzh、huazidm，giriGiriLove 从 2.6 升至 2.7，LMM 从 2.3 升至 2.6，9 条退出目录，当前共 12 条。沿用上游仓库，未内置规则或自动移除本地条目。
+- `53fee78d` 适配 [上游 #2942](https://github.com/Predidit/Kazumi/pull/2942)、[剧集地址修正](https://github.com/Predidit/Kazumi/commit/099340bd9a387aae085d9b777ed3ef4c7e2ebb3f) 和 [刷新状态](https://github.com/Predidit/Kazumi/commit/b0f1a338b028780b07890470a5c87808831030ee)。Android 新旧 WebView 在当前会话内复用非 GET 返回的 HLS 列表，补全相对地址并写入专用临时目录。下载重试重新解析，跳过这类临时地址的近期视频 HTTP 缓存。请求保留路径末尾斜杠，历史、下载与缓存比较兼容旧链接。编辑 API 9 模板保留版本，API 11 仍拦截。另以 `ee89c3f9` 修正规则检测总计时器到期后偶发多测一条的问题。
+- GitHub 直连与 GitCode 镜像的目录及全部 12 份规则 JSON 内容一致。两套目录隔离升级测试均通过，从 18 条旧规则批量更新 2 条，另装 3 条，保留全部下架条目。全量测试带本地 `KAZUMI_RULES_CHECKOUT`，含 12 条官方规则导入与回读、bnl 和 xzh 模拟搜索与选集、WebView 脚本及 HLS 下载。最终全量 1,793 项通过。 静态检查 0 错误、0 警告、226 项提示，依赖锁未变。
+- 上述验证没有访问第三方视频站点或实测在线播放。改动在 0.4.10-rc.1 安装之后，未构建新包、操作电视、推送或发布。MP4 多段续传和封面解码防抖另行评估。测试原始记录留在本地 `artifacts/polish/`。
+
 ## 2026-12-12：0.4.10-rc.1 完整候选版在小米电视上覆盖验收
 
 - 本地分支 `codex/tv-polish-1212` 的 `c3c2e2ad` 已包含 #65 的 `28f74162` 和下列启动、规则存储、搜索、续播及焦点修正。使用 TV release、正式包名、原签名及完整应用配置，基础号 20804，后续发布应递增。三 ABI 均通过 TV 入口、版本、证书、配置、诊断标记排除和 16 KiB 对齐校验，libmpv 分别与 0.4.9 一致。
