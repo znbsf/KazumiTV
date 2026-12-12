@@ -1,3 +1,12 @@
+## 2026-12-12：#65 Sony BRAVIA 4K VH21 启动黑屏，待同机复测
+
+- [反馈](https://github.com/znbsf/KazumiTV/issues/65)为 Android 12 上首次安装提示不兼容，改用 0.4.8 ARMv7 能装，启动黑屏约半分钟后退出。[补充](https://github.com/znbsf/KazumiTV/issues/65#issuecomment-7433095027)称同机 preview.5 正常。两版包名及数据目录不同。首次选包、设备 ABI 列表和退出日志缺失，安装提示与运行时退出分别待查。公开 0.4.8 ARMv7 的 SHA-256 符合发布记录，minSdk 24、TV 入口及媒体插件注册标记均在。
+- 从 main `c3bfa69a` 修改，候选源码 `28f74162`。锁定的 media_kit 在 Android helper 返回空 Java VM 指针时会同步循环等待，放在 runApp 前可阻塞首帧。preview.5 也使用该依赖，尚无证据表明索尼现场触发了该路径。Android 改为普通播放或源健康检测首次建播放器时检查 VM 并初始化，失败后可重试。WebView 特性探测移至首次解析，计入原超时和取消范围。初始化页显示启动提示，日志标记 KazumiStartup 的 storage、runApp、firstFrame、ready。
+- 固定 Flutter 3.47.3，14 个文件 149 项定向测试通过，改动文件静态检查 0 error / 0 warning、3 条既有括号风格 info。Windows 离线 pub get 解依赖后在桌面插件符号链接步骤退出 1，沿用 --no-pub 测试和 --pub Android 构建，锁文件未变。
+- 独立 remoteqa 0.4.9-qa.65，ARMv7 209651 SHA-256 `e7acf5eedbb2c70176590e458e0fd623cb3fd77690a30a68e782591bb6892da7`，x86_64 209654 `cbd197401cf55c67c6a00b410d7f57f5d9f1f009300c2f1b2693d2219d1f2e74`。固定公开 QA 签名、TV 入口、插件标记、16 KiB 对齐通过，两 ABI 的 libmpv 和 Android helper 与各自 0.4.8 正式包逐字节一致。
+- 新建隔离 Google TV API 36 x86_64 模拟器，安装回读哈希一致，冷启动到使用约定页，四阶段均出现。观察 6 秒低清采集中的首张取帧和控件树，约 39 秒时方向键左右切换退出与继续焦点，约 99 秒仍是同一前台进程。未代同意条款。随后用独立临时入口验证首帧后两次真实播放器取得非零句柄并释放，WebView 探测返回 true。没有播放媒体。模拟器及自有构建进程已退出。原始证据留本地 issue65-20261212 目录。
+- 尚未实测 ARMv7、Android 12 或报告机型，未推送或发布。建议同机测试 ARMv7 候选并记录是否出现启动文字、使用约定和退出时间。如仍退出，需脱敏的 KazumiStartup、AndroidRuntime 或系统退出原因，不能凭模拟器结果关闭问题。
+
 ## 2026-12-09：0.4.9 正式发布，#63 搜索回退已验收
 
 - #63 当次仍无反馈者回复。0.4.9 客户端经 [#66](https://github.com/znbsf/KazumiTV/pull/66) 合入 main，合并树与冻结源码 66ebf5ef24932a62ae2ec11e341fc33d58c1e88e 一致。全量 Flutter 回归 1,757 项通过，手机遥控检查 29 项通过。首轮发现的首页与排期超时、取消日志回归已修正，关键词搜索预算只在用户检索路径生效。

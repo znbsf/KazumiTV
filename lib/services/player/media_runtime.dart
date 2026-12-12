@@ -13,7 +13,8 @@ Player createMediaPlayer({required PlayerConfiguration configuration}) {
 final _androidRuntime = AndroidMediaRuntime(
   hasJavaVm: () {
     // Same ABI as the pinned media_kit AndroidHelper. Its synchronous polling
-    // loop cannot be interrupted by a Dart timeout if JNI_OnLoad never ran.
+    // loop cannot be interrupted by a Dart timeout if the plugin never
+    // supplied the Java VM to the helper.
     final getVm = DynamicLibrary.open('libmediakitandroidhelper.so')
         .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
             'MediaKitAndroidHelperGetJavaVM');
