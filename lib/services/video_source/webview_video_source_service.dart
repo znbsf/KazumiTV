@@ -6,6 +6,7 @@ import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/webview/video/impl/video_gecko_impl.dart';
 import 'package:kazumi/services/video_source/response_playlist.dart';
+import 'package:kazumi/services/video_source/parser_fallback_memory.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 import 'package:kazumi/services/platform/webview_feature_service.dart';
 
@@ -26,7 +27,11 @@ class WebViewVideoSourceService implements IVideoSourceService {
     Duration cleanupTimeout = const Duration(seconds: 2),
     Duration nestedPageTimeout = const Duration(seconds: 10),
     PlaybackTraceSink? diagnosticSink,
+    ParserFallbackMemory? fallbackMemory,
+    void Function(String)? onParserNotice,
   })  : _prepareFeatures = prepareFeatures,
+        _fallbackMemory = fallbackMemory,
+        _onParserNotice = onParserNotice,
         _parserOrder = parserOrder,
         _prepareGecko = prepareGecko,
         _geckoFactory = geckoFactory,
@@ -36,6 +41,8 @@ class WebViewVideoSourceService implements IVideoSourceService {
         _controllerFactory = controllerFactory;
 
   final VideoWebviewController Function()? _controllerFactory;
+  final ParserFallbackMemory? _fallbackMemory;
+  final void Function(String)? _onParserNotice;
 
   final Future<ParserOrder> Function() _parserOrder;
   final Future<bool> Function() _prepareGecko;
@@ -115,10 +122,19 @@ class WebViewVideoSourceService implements IVideoSourceService {
   }) async {
     try {
       request.throwIfNotCurrent(_activeRequest);
-      final order = await _parserOrder();
+      final revision = GStorage.parserPreferenceRevision;
+      final preferred = await _parserOrder();
       request.throwIfNotCurrent(_activeRequest);
-      final geckoFirst = order == ParserOrder.geckoFirst;
-      final dual = order != ParserOrder.systemOnly;
+      final dual = preferred != ParserOrder.systemOnly;
+      final memory = dual ? _fallbackMemory : null;
+      final remembered = memory?.prefersBackup(episodeUrl) ?? false;
+      final geckoFirst = (preferred == ParserOrder.geckoFirst) != remembered;
+      final first = geckoFirst ? 'GeckoView' : '系统 WebView';
+      final second = geckoFirst ? '系统 WebView' : 'GeckoView';
+      if (dual) {
+        _onParserNotice
+            ?.call(remembered ? '沿用本站上次成功的 $first 解析' : '正在使用 $first 解析');
+      }
       Future<VideoSource> attempt(bool gecko) async {
         request.throwIfNotCurrent(_activeRequest);
         if (_webview != null && _usingGecko != gecko) {
@@ -133,7 +149,7 @@ class WebViewVideoSourceService implements IVideoSourceService {
         return _resolveEpisode(request, episodeUrl,
             useLegacyParser: useLegacyParser,
             offset: offset,
-            systemBeforeGecko: order == ParserOrder.systemFirst && !gecko,
+            systemBeforeGecko: dual && !geckoFirst && !gecko,
             timeout: quickSystem ? systemLimit : timeout);
       }
 
@@ -150,11 +166,30 @@ class WebViewVideoSourceService implements IVideoSourceService {
                 error is TimeoutException)) {
           rethrow;
         }
+        final order =
+            geckoFirst ? ParserOrder.geckoFirst : ParserOrder.systemFirst;
         PlaybackTrace('parser_fallback', sink: _diagnosticSink)
           ..event('retry',
               detail: 'order=${order.name} reason=${error.runtimeType}')
           ..finish('retry');
-        return await attempt(!geckoFirst);
+        _onParserNotice?.call('$first 解析失败，切换到 $second 重试');
+        final result = await attempt(!geckoFirst);
+        request.throwIfNotCurrent(_activeRequest);
+        if (memory != null &&
+            !_proxyEnabled &&
+            await _parserOrder() == preferred &&
+            revision == GStorage.parserPreferenceRevision) {
+          request.throwIfNotCurrent(_activeRequest);
+          try {
+            await memory.record(episodeUrl, useBackup: !remembered);
+          } catch (_) {
+            // A preference write must never discard a resolved video.
+            PlaybackTrace('parser_fallback', sink: _diagnosticSink)
+                .finish('save_failed');
+          }
+        }
+        request.throwIfNotCurrent(_activeRequest);
+        return result;
       }
     } finally {
       if (identical(_activeRequest, request)) _activeRequest = null;

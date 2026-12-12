@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:kazumi/pages/settings/player_settings.dart';
+import 'package:kazumi/navigation.dart';
+import 'package:kazumi/pages/video/parser_notice.dart';
+import 'package:kazumi/services/video_source/parser_fallback_memory.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/player/media_runtime.dart';
 import 'package:kazumi/services/player/player_error_mapper.dart';
@@ -33,7 +36,10 @@ Future<void> main() async {
   final support = await getApplicationSupportDirectory();
   await Hive.initFlutter('${support.path}/gecko_qa');
   await GStorage.init();
-  runApp(MaterialApp(theme: ThemeData.dark(), home: const _Probe()));
+  runApp(MaterialApp(
+      navigatorKey: rootNavigatorKey,
+      theme: ThemeData.dark(),
+      home: const _Probe()));
 }
 
 class _Probe extends StatefulWidget {
@@ -76,12 +82,20 @@ class _ProbeState extends State<_Probe> {
               'returned preferGecko=${GStorage.getSetting(SettingsKeys.preferGecko)}');
           continue;
         }
+        if (c['resetMemory'] == true) {
+          await GStorage.putSetting(SettingsKeys.parserFallbacks, '');
+        }
         if (c.containsKey('geckoFirst')) {
           await GStorage.putSetting(
               SettingsKeys.preferGecko, c['geckoFirst'] == true);
         }
         final traces = <String>[];
         final service = WebViewVideoSourceService(
+          fallbackMemory: const ParserFallbackMemory(),
+          onParserNotice: (message) {
+            debugPrint('GECKO_QA $name notice=$message');
+            showParserNotice(message);
+          },
           diagnosticSink: traces.add,
         );
         final clock = Stopwatch()..start();

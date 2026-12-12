@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:kazumi/pages/settings/settings_page.dart';
+import 'package:kazumi/navigation.dart';
+import 'package:kazumi/pages/video/parser_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,12 +36,41 @@ void main() {
     await Hive.close();
     await dir.delete(recursive: true);
   });
-  test('resetting playback settings restores system WebView priority', () async {
+  test('resetting playback settings restores system WebView priority',
+      () async {
     expect(GStorage.getSetting(SettingsKeys.preferGecko), isFalse);
+    await GStorage.putSetting(SettingsKeys.parserFallbacks, 'site');
+    await GStorage.putSetting(SettingsKeys.preferGecko, false);
+    expect(GStorage.getSetting(SettingsKeys.parserFallbacks), 'site');
     await GStorage.putSetting(SettingsKeys.preferGecko, true);
+    expect(GStorage.getSetting(SettingsKeys.parserFallbacks), isEmpty);
+    await GStorage.putSetting(SettingsKeys.parserFallbacks, 'other');
     expect(GStorage.getSetting(SettingsKeys.preferGecko), isTrue);
     await GStorage.resetPlayerSettings();
+    expect(GStorage.getSetting(SettingsKeys.parserFallbacks), isEmpty);
     expect(GStorage.getSetting(SettingsKeys.preferGecko), isFalse);
+  });
+  testWidgets(
+      'parser notices replace each other above a modal and preserve focus',
+      (tester) async {
+    await tester.pumpWidget(
+        MaterialApp(navigatorKey: rootNavigatorKey, home: const Scaffold()));
+    showDialog<void>(
+        context: rootNavigatorKey.currentContext!,
+        builder: (_) => const AlertDialog(content: Text('loading')));
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    showParserNotice('first');
+    await tester.pump();
+    expect(find.text('first'), findsOneWidget);
+    showParserNotice('fallback');
+    await tester.pump();
+    expect(find.text('first'), findsNothing);
+    expect(find.text('fallback'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('fallback'), findsNothing);
+    expect(find.text('loading'), findsOneWidget);
   });
   testWidgets('ST-6 TV hides swipe gesture and retains remote long press speed',
       (tester) async {

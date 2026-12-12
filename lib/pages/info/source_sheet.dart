@@ -25,6 +25,7 @@ import 'package:kazumi/pages/info/source_episode_picker.dart';
 import 'package:kazumi/services/player/source_switch.dart';
 import 'package:kazumi/services/video_source/services.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/pages/video/parser_notice.dart';
 import 'package:kazumi/plugins/anti_crawler_config.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
@@ -227,8 +228,7 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
           allowHistoryResume: false,
         );
         final resolver = _switchResolver ??= SourceSwitchResolver(
-            widget.createVideoSourceService?.call() ??
-                WebViewVideoSourceService());
+            widget.createVideoSourceService?.call() ?? playbackResolver());
         final prepared = await task.loading(
           message: '正在解析新源，原播放保持不变',
           onCancel: resolver.cancel,

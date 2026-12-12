@@ -7,6 +7,7 @@ import 'package:kazumi/services/video_source/resolved_source_cache.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/pages/video/parser_notice.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/pages/history/history_controller.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
@@ -962,7 +963,7 @@ abstract class _VideoPageController with Store implements Disposable {
       return;
     }
     _cacheLease = cached;
-    _videoSourceService ??= WebViewVideoSourceService();
+    _videoSourceService ??= playbackResolver();
 
     await _logSubscription?.cancel();
     _logSubscription = _videoSourceService!.onLog.listen((log) {

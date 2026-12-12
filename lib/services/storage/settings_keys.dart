@@ -94,6 +94,11 @@ class SettingsKeys {
     false,
     group: SettingGroup.player,
   );
+  static const parserFallbacks = SettingKey<String>(
+    'parserFallbacksV1',
+    '',
+    group: SettingGroup.player,
+  );
   static const hAenable = SettingKey<bool>(
     _SettingBoxKey.hAenable,
     true,
@@ -625,6 +630,7 @@ class SettingsKeys {
     firstSourceAutoSelect,
     showNumericShortcutBadges,
     preferGecko,
+    parserFallbacks,
     hAenable,
     hardwareDecoder,
     searchEnhanceEnable,

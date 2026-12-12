@@ -306,13 +306,19 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                       Text(GStorage.getSetting(SettingsKeys.proxyEnable)
                           ? '应用代理已开启，当前仅使用系统 WebView'
                           : preferGecko
-                              ? '先用 GeckoView，解析失败后自动尝试系统 WebView'
-                              : '先用系统 WebView，解析失败后自动尝试 GeckoView'),
+                              ? '失败后改用系统 WebView。按站点记住成功的备用内核 24 小时，切换优先级清空记忆'
+                              : '失败后改用 GeckoView。按站点记住成功的备用内核 24 小时，切换优先级清空记忆'),
                   initialValue: preferGecko,
                   onToggle: (value) async {
                     final next = value ?? !preferGecko;
                     await GStorage.putSetting(SettingsKeys.preferGecko, next);
-                    if (mounted) setState(() => preferGecko = next);
+                    if (!mounted || !context.mounted) return;
+                    setState(() => preferGecko = next);
+                    KazumiDialog.showToast(
+                        context: context,
+                        message: GStorage.getSetting(SettingsKeys.proxyEnable)
+                            ? '已保存优先级，代理开启时仅使用系统 WebView'
+                            : '已改为优先使用 ${next ? "GeckoView" : "系统 WebView"}，已清空站点记忆');
                   },
                 ),
               if (Platform.isAndroid) ...[

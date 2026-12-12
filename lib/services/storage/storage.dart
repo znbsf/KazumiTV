@@ -326,7 +326,21 @@ class GStorage {
         ));
   }
 
+  // Ignore old parser results even if the user toggles twice during a load.
+  static int _parserPreferenceRevision = 0;
+  static int get parserPreferenceRevision => _parserPreferenceRevision;
+
   static Future<void> putSetting<T>(SettingKey<T> key, T value) async {
+    if (key == SettingsKeys.preferGecko &&
+        value != getSetting(SettingsKeys.preferGecko)) {
+      _parserPreferenceRevision++;
+      await _setting.putAll({
+        key.name: value,
+        SettingsKeys.parserFallbacks.name:
+            SettingsKeys.parserFallbacks.defaultValue,
+      });
+      return;
+    }
     await _setting.put(key.name, value);
   }
 
@@ -362,6 +376,7 @@ class GStorage {
   }
 
   static Future<void> resetPlayerSettings() async {
+    _parserPreferenceRevision++;
     await resetSettings(SettingsKeys.byGroup(SettingGroup.player));
   }
 

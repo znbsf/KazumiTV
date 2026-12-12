@@ -1,17 +1,19 @@
 """Local emulator-only fixture. Pass a synthetic 15s+ MP4, then reverse port 18657."""
 import json
 import sys
+from threading import Timer
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = "http://127.0.0.1:18657"
 CASES = [
-    dict(name="classic", url=ROOT + "/classic", geckoFirst=False, order="system", play=True),
+    dict(name="classic", url=ROOT + "/classic", resetMemory=True, geckoFirst=False, order="system", play=True),
     dict(name="modern", url=ROOT + "/modern", order="system,gecko", play=True),
-    dict(name="iframe", url=ROOT + "/outer", order="system,gecko"),
+    dict(name="iframe", url=ROOT + "/outer", order="gecko"),
     dict(name="xhr", url=ROOT + "/blob", geckoFirst=True, order="gecko", manifest=True),
     dict(name="post", url=ROOT + "/playlist", geckoFirst=True, order="gecko", playlist=True),
     dict(name="reverse", url=ROOT + "/old", geckoFirst=True, order="gecko,system", seconds=5),
+    dict(name="rememberSystem", url=ROOT + "/classic", order="system"),
     dict(name="settings"),
 ]
 PAGES = {
@@ -78,5 +80,18 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     movie = Path(sys.argv[1]).read_bytes()
+    if "--check-memory" in sys.argv:
+        # After the default run, Gecko is preferred but this host learned system.
+        CASES = [
+            dict(name="afterRestart", url=ROOT + "/classic", order="system"),
+            dict(name="settings"),
+            dict(name="afterToggle", url=ROOT + "/classic", order="system"),
+        ]
     with ThreadingHTTPServer(("127.0.0.1", 18657), Handler) as server:
-        server.serve_forever()
+        deadline = Timer(180, server.shutdown)
+        deadline.daemon = True
+        deadline.start()
+        try:
+            server.serve_forever()
+        finally:
+            deadline.cancel()
