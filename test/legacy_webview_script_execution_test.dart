@@ -27,7 +27,7 @@ void main() {
     expect(code, 0, reason: await errors);
     final report = jsonDecode(await output) as Map<String, dynamic>;
     final checks = report['checks'] as List<dynamic>;
-    expect(checks, hasLength(10));
+    expect(checks, hasLength(12));
     expect(checks.every((check) => check['passed'] == true), isTrue);
   });
 }

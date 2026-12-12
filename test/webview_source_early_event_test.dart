@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +20,39 @@ const _staleVideo = 'https://example.test/video/stale.m3u8';
 
 Future<void> _flushAsync() => Future<void>.delayed(Duration.zero);
 
+class _TempPath extends PathProviderPlatform {
+  _TempPath(this.path);
+  final String path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
+}
+
 void main() {
+  test('non-GET HLS becomes a local playlist for playback and download',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('kazumi-hls-');
+    final previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _TempPath(dir.path);
+    addTearDown(() async {
+      PathProviderPlatform.instance = previous;
+      await dir.delete(recursive: true);
+    });
+    final controller = _FakeWebviewController();
+    controller.onLoad = (_) async => controller.emit(_firstVideo,
+        format: VideoSourceFormat.hls, playlist: '#EXTM3U\nclip.ts\n');
+    final service = _service(controllerFactory: () => controller);
+    addTearDown(service.dispose);
+    final source =
+        await service.resolve(_firstPage, useLegacyParser: false, offset: 32);
+    expect(source.offset, 32);
+    expect(source.format, VideoSourceFormat.hls);
+    expect(ResponsePlaylist.isTemporary(source.url), isTrue);
+    expect(await ResponsePlaylist.read(source.url),
+        '#EXTM3U\nhttps://example.test/video/clip.ts');
+    await expectLater(
+        ResponsePlaylist.read(_firstVideo), throwsFormatException);
+  });
+
   for (final cancel in [true, false]) {
     test('lazy feature probe respects ${cancel ? 'cancellation' : 'timeout'}',
         () async {
@@ -682,8 +717,11 @@ class _FakeWebviewController extends VideoWebviewController<Object> {
   @override
   Stream<VideoParserEvent> get onVideoURLParser => _parser.stream;
 
-  void emit(String url, {VideoSourceFormat format = VideoSourceFormat.auto}) =>
-      _parser.add((url: url, offset: offset, format: format));
+  void emit(String url,
+          {VideoSourceFormat format = VideoSourceFormat.auto,
+          String? playlist}) =>
+      _parser
+          .add((url: url, offset: offset, format: format, playlist: playlist));
 
   void emitError(Object error) => _parser.addError(error, StackTrace.current);
   void candidate(String url) => notifyNestedPageCandidate(url);

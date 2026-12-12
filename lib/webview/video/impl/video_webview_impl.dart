@@ -57,7 +57,10 @@ class VideoWebviewImpl
           if (!_pageActive || isVideoSourceLoaded) return null;
           final url = request.url.toString();
           _playerCompat.observePage(url, request.headers);
-          if (isVideoParserAdUrl(url)) return null;
+          if (isVideoParserAdUrl(url) ||
+              (request.method ?? 'GET').toUpperCase() != 'GET') {
+            return null;
+          }
           // An iframe's public query can expose the media URL before its
           // JavaScript player fails on an older WebView. Reuse the existing
           // legacy decoder in both modes; no page code or authentication is
@@ -163,13 +166,18 @@ class VideoWebviewImpl
       callback: (args) {
         if (!_isCurrentReply(args) || useLegacyParser) return;
         final url = args[0].toString();
+        if (!isVideoParserNetworkUrl(url) || isVideoParserAdUrl(url)) return;
+        if (args.length > 2) {
+          if (args[2] case final String body) {
+            _resolve(url, 'Video source URL', playlist: body);
+          }
+          return;
+        }
         if (nestedVideoPageUrl(url) case final page?) {
           notifyNestedPageCandidate(page);
           return;
         }
-        if (isVideoParserNetworkUrl(url) && !isVideoParserAdUrl(url)) {
-          _resolve(url, 'Video source URL');
-        }
+        _resolve(url, 'Video source URL');
       },
     );
   }
@@ -180,7 +188,7 @@ class VideoWebviewImpl
       args.length >= 2 &&
       args[1] == _session;
 
-  void _resolve(String url, String origin) {
+  void _resolve(String url, String origin, {String? playlist}) {
     if (!_pageActive || isVideoSourceLoaded) return;
     _playerCompat.cancel();
     isIframeLoaded = true;
@@ -189,7 +197,7 @@ class VideoWebviewImpl
     videoParserTimer = null;
     videoLoadingEventController.add(false);
     _log('$origin: $url');
-    notifyVideoSourceResolved(url);
+    notifyVideoSourceResolved(url, playlist: playlist);
     // The source service owns and awaits retirement before reusing this
     // controller. Stop accepting replies now without starting a second,
     // unowned about:blank navigation in parallel with its finally block.

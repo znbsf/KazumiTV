@@ -11,6 +11,7 @@ import 'package:kazumi/services/network/proxy_utils.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/player/recent_video_cache.dart';
 import 'package:kazumi/modules/danmaku/danmaku_module.dart';
+import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/utils/constants.dart';
 
 class RecentCacheLease {
@@ -151,7 +152,8 @@ class RecentVideoCacheService {
   }) async {
     // Cache original packets and discontinuities. Filtering remains in the
     // native decoder, including offline replays, never in the cache writer.
-    if (!enabled) return null;
+    // Non-GET manifests are temporary files, not URLs to refetch via HTTP.
+    if (!enabled || ResponsePlaylist.isTemporary(url)) return null;
     String? proxy;
     if (GStorage.getSetting(SettingsKeys.proxyEnable)) {
       final parsed =

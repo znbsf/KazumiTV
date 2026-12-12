@@ -1,3 +1,4 @@
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/modules/history/history_module.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
@@ -146,7 +147,8 @@ class HistoryPlaybackService {
     DownloadEpisode? numberMatch;
     for (final episode in downloadedEpisodes) {
       if (history.episodePageUrl.isNotEmpty &&
-          episode.episodePageUrl == history.episodePageUrl) {
+          episodeUrlKey(episode.episodePageUrl) ==
+              episodeUrlKey(history.episodePageUrl)) {
         targetEpisode = episode;
         break;
       }

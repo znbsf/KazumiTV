@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/bean/widget/episode_tile.dart';
 import 'package:kazumi/bean/widget/tv_focus_navigation.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
@@ -403,7 +404,8 @@ class EpisodeSelectionPanelState extends State<EpisodeSelectionPanel> {
                             episode == widget.selectedEpisode,
                         isPlaying: widget.isPlaying,
                         isOffline: widget.isOffline,
-                        download: widget.downloads[road.data[index]],
+                        download:
+                            widget.downloads[episodeUrlKey(road.data[index])],
                         disableAnimations: widget.disableAnimations,
                         onTap: () =>
                             widget.onEpisodeSelected(episode, _visibleRoad),

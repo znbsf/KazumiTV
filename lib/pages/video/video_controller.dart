@@ -953,7 +953,7 @@ abstract class _VideoPageController with Store implements Disposable {
       currentPlugin.name,
       currentPlugin.baseUrl,
       resolvedEpisode.roadIndex,
-      url,
+      episodeUrlKey(url),
       adBlocker
     ]);
     var cached = await _recentCache.find(identity);

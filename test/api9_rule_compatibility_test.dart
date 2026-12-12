@@ -72,7 +72,7 @@ void main() {
   });
 
   test('API 9 survives JSON, share import and temporarily inactive mode', () {
-    expect(ApiEndpoints.apiLevel, 9);
+    expect(ApiEndpoints.apiLevel, 10);
     final plugin = Plugin.fromJson(
         _rule(template: 'https://example.invalid/show/@source'));
     final imported = PluginImportParser.parse(
@@ -81,7 +81,7 @@ void main() {
     final restored = imported.plugins.single..searchMode = RuleMode.xpath;
     expect(Plugin.fromJson(restored.toJson()).searchApiConfig.sourceTemplate,
         'https://example.invalid/show/@source');
-    expect(PluginImportParser.parse(jsonEncode(_rule(api: '10'))).plugins,
+    expect(PluginImportParser.parse(jsonEncode(_rule(api: '11'))).plugins,
         isEmpty);
   });
 
@@ -111,7 +111,7 @@ void main() {
     final chapters =
         await engine.queryChapters(config, results.response.data.single.src);
     expect(executor.urls,
-        ['https://example.invalid/search', 'https://example.invalid/GV123']);
+        ['https://example.invalid/search', 'https://example.invalid/GV123/']);
     expect(chapters.roads.single.data, ['https://example.invalid/play/1']);
     expect(chapters.roads.single.identifier, ['EP1']);
   });

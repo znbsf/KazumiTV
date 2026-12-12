@@ -19,8 +19,8 @@ OnlineHistoryResume? resolveOnlineHistoryResume({
   // A newly selected source must not inherit another series' saved position.
   // Empty source metadata is the legacy compatibility path.
   if (history.lastSrc.isNotEmpty &&
-      normalizeEpisodeUrl(baseUrl, history.lastSrc) !=
-          normalizeEpisodeUrl(baseUrl, currentSrc)) {
+      normalizedEpisodeKey(baseUrl, history.lastSrc) !=
+          normalizedEpisodeKey(baseUrl, currentSrc)) {
     return null;
   }
   final progress = history.progresses[history.lastWatchEpisode];
@@ -31,7 +31,7 @@ OnlineHistoryResume? resolveOnlineHistoryResume({
   }
   final seconds = progress.progress.inSeconds;
   final offset = playResume && seconds > 0 ? seconds : 0;
-  final savedUrl = normalizeEpisodeUrl(baseUrl, history.episodePageUrl);
+  final savedUrl = normalizedEpisodeKey(baseUrl, history.episodePageUrl);
   if (savedUrl.isNotEmpty) {
     final preferredRoad = progress.road;
     final indices = [
@@ -42,7 +42,7 @@ OnlineHistoryResume? resolveOnlineHistoryResume({
     for (final roadIndex in indices) {
       final road = roads[roadIndex];
       for (var i = 0; i < road.data.length && i < road.identifier.length; i++) {
-        if (normalizeEpisodeUrl(baseUrl, road.data[i]) == savedUrl) {
+        if (normalizedEpisodeKey(baseUrl, road.data[i]) == savedUrl) {
           return (episode: i + 1, road: roadIndex, offset: offset);
         }
       }

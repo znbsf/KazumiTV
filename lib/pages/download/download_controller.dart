@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:kazumi/services/video_source/response_playlist.dart';
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/download/download_danmaku_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
@@ -544,8 +546,9 @@ abstract class _DownloadController with Store {
             );
 
         if (episodePageUrl.isNotEmpty) {
+          final urlKey = episodeUrlKey(episodePageUrl);
           for (final entry in record.episodes.entries) {
-            if (entry.value.episodePageUrl == episodePageUrl) {
+            if (episodeUrlKey(entry.value.episodePageUrl) == urlKey) {
               KazumiLogger().i(
                   'DownloadController: episode URL already exists at position ${entry.key}, skipping');
               return;
@@ -694,7 +697,8 @@ abstract class _DownloadController with Store {
 
       if (freshEpisode.status != DownloadStatus.resolving) return;
 
-      freshEpisode.networkM3u8Url = m3u8Url;
+      freshEpisode.networkM3u8Url =
+          ResponsePlaylist.isTemporary(m3u8Url) ? '' : m3u8Url;
       freshEpisode.status = DownloadStatus.downloading;
       await _repository.updateEpisode(
           request.recordKey, request.episodeNumber, freshEpisode);

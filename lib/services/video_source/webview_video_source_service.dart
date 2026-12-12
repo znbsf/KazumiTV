@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 import 'package:kazumi/services/platform/webview_feature_service.dart';
 
@@ -160,9 +161,9 @@ class WebViewVideoSourceService implements IVideoSourceService {
       if (_webview == null) {
         // Probe only on first use. A cancelled request must not create a
         // controller when the process-wide feature result arrives later.
-        await Future.any<void>([_prepareFeatures(), request.cancelled])
-            .timeout(timeout,
-                onTimeout: () => throw VideoSourceTimeoutException(timeout));
+        await Future.any<void>([_prepareFeatures(), request.cancelled]).timeout(
+            timeout,
+            onTimeout: () => throw VideoSourceTimeoutException(timeout));
         request.throwIfNotCurrent(_activeRequest);
         if (pageClock.elapsed >= timeout) {
           throw VideoSourceTimeoutException(timeout);
@@ -251,11 +252,18 @@ class WebViewVideoSourceService implements IVideoSourceService {
 
       request.throwIfNotCurrent(_activeRequest);
 
+      var playbackUrl = event.url;
+      if (event.playlist case final String playlist) {
+        playbackUrl = await ResponsePlaylist.save(playlist, event.url).timeout(
+            timeout - pageClock.elapsed,
+            onTimeout: () => throw VideoSourceTimeoutException(timeout));
+        request.throwIfNotCurrent(_activeRequest);
+      }
       trace.event('resolved', url: event.url, detail: event.format.name);
       trace.finish('resolved');
 
       return VideoSource(
-        url: event.url,
+        url: playbackUrl,
         offset: event.offset,
         type: VideoSourceType.online,
         format: event.format,

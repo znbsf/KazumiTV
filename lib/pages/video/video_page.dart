@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/bean/widget/bounded_log_buffer.dart';
 
 import 'package:kazumi/bean/widget/tv_visuals.dart';
@@ -965,14 +966,15 @@ class _VideoPageState extends State<VideoPage>
             if (record != null) {
               for (final episode in record.episodes.values) {
                 if (episode.episodePageUrl.isNotEmpty) {
-                  downloads[episode.episodePageUrl] = episode;
+                  downloads[episodeUrlKey(episode.episodePageUrl)] = episode;
                 } else if (episode.road >= 0 &&
                     episode.road < videoPageController.roadList.length) {
                   // Older records have no URL; only match within their own road.
                   final urls = videoPageController.roadList[episode.road].data;
                   if (episode.episodeNumber > 0 &&
                       episode.episodeNumber <= urls.length) {
-                    downloads[urls[episode.episodeNumber - 1]] = episode;
+                    downloads[episodeUrlKey(urls[episode.episodeNumber - 1])] =
+                        episode;
                   }
                 }
               }

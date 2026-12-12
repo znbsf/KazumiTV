@@ -1,3 +1,4 @@
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/services/logging/logger.dart';
@@ -248,7 +249,8 @@ class DownloadRepository implements IDownloadRepository {
     final record = getRecordByBangumiId(bangumiId, pluginName);
     if (record == null) return null;
     for (final episode in record.episodes.values) {
-      if (episode.episodePageUrl == episodePageUrl) {
+      if (episodeUrlKey(episode.episodePageUrl) ==
+          episodeUrlKey(episodePageUrl)) {
         return episode;
       }
     }

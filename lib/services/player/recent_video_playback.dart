@@ -21,7 +21,7 @@ bool matchesRecentEpisode(
   }
   final road = history.progresses[history.lastWatchEpisode]?.road;
   if (road == null || road != meta['road']) return false;
-  final page = normalizeEpisodeUrl(baseUrl, history.episodePageUrl);
+  final page = normalizedEpisodeKey(baseUrl, history.episodePageUrl);
   return entry['id'] ==
       RecentVideoCache.keyFor(jsonEncode([
         history.bangumiItem.id,

@@ -26,6 +26,18 @@ void main() {
     await parser.dispose();
   });
 
+  test('only the current session can supply an API 10 playlist', () async {
+    const body = '#EXTM3U\nsegment.ts';
+    const url = 'https://media.example/list.html';
+    await parser.loadUrl('https://site.example/episode/3', false, offset: 31);
+    controller.reply('VideoBridgeDebug', [url, 0, body]);
+    controller.reply('VideoBridgeDebug', [url, 1, body]);
+    await Future<void>.delayed(Duration.zero);
+    expect(events.single.playlist, body);
+    expect(events.single.offset, 31);
+    expect(events.single.format.name, 'hls');
+  });
+
   test('HTML media candidates remain pending and stale candidates are ignored',
       () async {
     final candidates = <String>[];
