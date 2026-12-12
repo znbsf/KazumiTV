@@ -113,6 +113,11 @@ class WebViewVideoSourceService implements IVideoSourceService {
               candidates.length < 2) {
             candidates.add(candidate);
           }
+          return candidates.length == 1 &&
+              !useLegacyParser &&
+              _nestedPageTimeout > Duration.zero &&
+              _webview is VideoGeckoImpl &&
+              isLmmWrapper(episodeUrl, candidates.single);
         });
       } catch (error) {
         request.throwIfNotCurrent(_activeRequest);
@@ -135,11 +140,29 @@ class WebViewVideoSourceService implements IVideoSourceService {
             detail:
                 'reason=${error.runtimeType} hop=1 timeoutMs=${budget.inMilliseconds}');
         try {
-          // Deliberately do not collect candidates from this page: never recurse.
-          final source = await _resolvePage(request, page,
-              useLegacyParser: useLegacyParser,
-              offset: offset,
-              timeout: budget);
+          // No recursive candidate collection. The only extra attempt is a
+          // verified sibling of the same nested episode inside the original deadline.
+          String? mirror;
+          final allowMirror =
+              !useLegacyParser && isLmmWrapper(episodeUrl, page);
+          late final VideoSource source;
+          try {
+            source = await _resolvePage(request, page,
+                useLegacyParser: useLegacyParser,
+                offset: offset,
+                onMirror: allowMirror ? (url) => mirror = url : null,
+                timeout: budget);
+          } on VideoSourceTimeoutException {
+            request.throwIfNotCurrent(_activeRequest);
+            final next = mirror;
+            final left = timeout + _nestedPageTimeout - clock.elapsed;
+            if (next == null || left <= Duration.zero) rethrow;
+            trace.event('same_episode', url: next);
+            source = await _resolvePage(request, next,
+                useLegacyParser: false,
+                offset: offset,
+                timeout: left < _nestedPageTimeout ? left : _nestedPageTimeout);
+          }
           trace.finish('resolved');
           return source;
         } catch (error) {
@@ -160,7 +183,8 @@ class WebViewVideoSourceService implements IVideoSourceService {
     required bool useLegacyParser,
     required int offset,
     required Duration timeout,
-    void Function(String)? onCandidate,
+    bool Function(String)? onCandidate,
+    void Function(String)? onMirror,
   }) async {
     request.throwIfNotCurrent(_activeRequest);
 
@@ -170,13 +194,15 @@ class WebViewVideoSourceService implements IVideoSourceService {
         detail: 'legacy=$useLegacyParser timeoutMs=${timeout.inMilliseconds}');
     StreamSubscription<VideoParserDiagnostic>? diagnosticSubscription;
     StreamSubscription<String>? candidateSubscription;
+    Timer? handoff;
     final pageClock = Stopwatch()..start();
     var didStartLoad = false;
     Future<void>? loadFuture;
     StreamSubscription<VideoParserEvent>? parserSubscription;
     final parserResult = Completer<VideoParserEvent>();
     try {
-      if (_webview is VideoGeckoImpl &&
+      if (_controllerFactory == null &&
+          _webview is VideoGeckoImpl &&
           GStorage.getSetting(SettingsKeys.proxyEnable)) {
         await _retireWebview();
         request.throwIfNotCurrent(_activeRequest);
@@ -230,7 +256,19 @@ class WebViewVideoSourceService implements IVideoSourceService {
       });
       if (onCandidate != null) {
         candidateSubscription = _webview!.onNestedPageCandidate.listen((url) {
-          if (request.isCurrent(_activeRequest)) onCandidate(url);
+          if (!request.isCurrent(_activeRequest)) return;
+          if (!onCandidate(url)) {
+            handoff?.cancel();
+            return;
+          }
+          // Leave a short grace period for a direct hit or conflicting iframe.
+          handoff ??= Timer(const Duration(seconds: 2), () {
+            if (request.isCurrent(_activeRequest) &&
+                !parserResult.isCompleted) {
+              parserResult.completeError(
+                  const VideoSourceNotFoundException('Nested episode player'));
+            }
+          });
         });
       }
 
@@ -256,13 +294,14 @@ class WebViewVideoSourceService implements IVideoSourceService {
 
       didStartLoad = true;
       trace.event('load', url: episodeUrl);
-      loadFuture = Future<void>.sync(
-        () => _webview!.loadUrl(
-          episodeUrl,
-          useLegacyParser,
-          offset: offset,
-        ),
-      );
+      final controller = _webview!;
+      loadFuture = Future<void>.sync(() {
+        if (controller is VideoGeckoImpl && onMirror != null) {
+          return controller.loadUrl(episodeUrl, useLegacyParser,
+              offset: offset, onMirror: onMirror);
+        }
+        return controller.loadUrl(episodeUrl, useLegacyParser, offset: offset);
+      });
 
       // 同时监听两个 Future 的错误，避免加载尚未返回时解析流错误
       // 成为未处理异常。期限覆盖加载与解析，防止加载不返回绕过超时。
@@ -318,6 +357,7 @@ class WebViewVideoSourceService implements IVideoSourceService {
       request.throwIfNotCurrent(_activeRequest);
       rethrow;
     } finally {
+      handoff?.cancel();
       await diagnosticSubscription?.cancel();
       await candidateSubscription?.cancel();
       await parserSubscription?.cancel();

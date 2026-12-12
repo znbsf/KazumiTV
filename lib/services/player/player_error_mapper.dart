@@ -1,5 +1,32 @@
 import 'dart:async';
 
+/// An mpv warning is only context for a subsequent error from the same player.
+/// Keep the status, never the log line, and consume it at most once.
+class PlaybackHttpHint {
+  static final _missing =
+      RegExp(r'\bHTTP (?:error )?(404|410)\b', caseSensitive: false);
+  String? _status;
+  final _age = Stopwatch();
+
+  void observe(String line) {
+    final match = _missing.firstMatch(line);
+    if (match == null) return;
+    _status = match.group(1);
+    _age
+      ..reset()
+      ..start();
+  }
+
+  String? take() {
+    final status = _status;
+    _status = null;
+    if (status == null || _age.elapsed > const Duration(seconds: 2)) {
+      return null;
+    }
+    return '播放请求返回 HTTP $status（资源不存在），请更换线路或来源';
+  }
+}
+
 enum PlaybackFailureCategory {
   operationTimeout,
   network,

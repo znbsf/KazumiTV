@@ -430,10 +430,12 @@ abstract class _PlayerPlaybackController with Store {
         url: videoUrl(),
         detail:
             'owner=${identityHashCode(candidate)} recovery=${recoverySnapshot != null}');
+    final httpHint = PlaybackHttpHint();
     candidate.subscriptions.add(player.stream.log.listen((event) {
       if (!isCurrentPlayer(player)) return;
       // Keep only warning/error/fatal native context, not verbose HTTP headers.
       if (['warn', 'error', 'fatal'].contains(event.level)) {
+        if (TvMode.enabled) httpHint.observe(event.text);
         candidate.trace.event('mpv_${event.level}',
             detail: '${event.prefix}: ${event.text}');
       }
@@ -656,11 +658,13 @@ abstract class _PlayerPlaybackController with Store {
               }
               if (isCurrentPlayer(player) &&
                   (recoverySnapshot != null || !recoveryBlocksCompletion)) {
-                final actionableMessage = PlayerErrorMapper.toActionableMessage(
-                  event,
-                  isBuffering: playerBuffering,
-                  softwareRecovery: recoverySnapshot != null,
-                );
+                final missing = recoverySnapshot == null ? httpHint.take() : null;
+                final actionableMessage = missing ??
+                    PlayerErrorMapper.toActionableMessage(
+                      event,
+                      isBuffering: playerBuffering,
+                      softwareRecovery: recoverySnapshot != null,
+                    );
                 if (actionableMessage != null) {
                   if (onPlaybackError != null) {
                     onPlaybackError(actionableMessage);

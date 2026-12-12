@@ -4,6 +4,21 @@ import 'package:kazumi/services/player/player_error_mapper.dart';
 import 'package:kazumi/services/player/confirmed_playback_recovery.dart';
 
 void main() {
+  test('missing HTTP resource hints are one-shot and scoped to their player',
+      () {
+    final first = PlaybackHttpHint();
+    final other = PlaybackHttpHint();
+    first.observe('file 404');
+    first.observe('HTTP error 503 Service Unavailable');
+    expect(first.take(), isNull);
+    first.observe('https: HTTP error 404 Not Found https://private.test/path');
+    expect(other.take(), isNull);
+    final message = first.take();
+    expect(message, contains('404'));
+    expect(message, isNot(contains('private.test')));
+    expect(first.take(), isNull);
+  });
+
   test('native callback can release owner without losing prior safe diagnostic',
       () {
     var current = true;

@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
+import 'package:kazumi/services/video_source/webview_video_source_service.dart';
+import 'package:kazumi/webview/video/video_parser_url.dart';
 import 'package:kazumi/webview/video/impl/video_gecko_impl.dart';
 import 'package:kazumi/webview/video/video_webview_controller.dart';
 
@@ -71,6 +73,104 @@ void main() {
     expect(await VideoGeckoImpl.prepare(), isFalse);
     messenger.setMockMethodCallHandler(bridge, null);
     expect(await VideoGeckoImpl.prepare(), isFalse);
+  });
+
+  const wrapper = 'https://www.7sefun.top/vodplay/755-1-1.html';
+  const nested = 'https://www.lmm21.com/play/308_1_9.html';
+  const mirror = 'https://www.lmm21.com/play/308_2_9.html';
+
+  test('only explicit same-episode siblings of supported wrappers qualify', () {
+    expect(isLmmWrapper(wrapper, nested), isTrue);
+    expect(
+        isLmmWrapper('https://www.huazidm.com/#/anime/9?from=1&ep=9',
+            nested.replaceFirst('lmm21', 'lmm85')),
+        isTrue);
+    expect(isLmmWrapper(page, nested), isFalse);
+    expect(
+        isLmmWrapper(wrapper, nested.replaceFirst('lmm21', 'lmm11')), isFalse);
+    expect(isSameLmmEpisode(nested, mirror), isTrue);
+    for (final bad in [
+      mirror.replaceFirst('308', '309'),
+      mirror.replaceFirst('_9.', '_8.'),
+      mirror.replaceFirst('_2_', '_3_'),
+      mirror.replaceFirst('www.', 'other.'),
+      mirror.replaceFirst('https:', 'http:'),
+      '$mirror?u=1',
+      '$mirror#other',
+    ]) {
+      expect(isSameLmmEpisode(nested, bad), isFalse);
+    }
+  });
+
+  test('a mirror is never treated as media or an ordinary nested candidate',
+      () async {
+    final alternatives = <String>[];
+    await controller.loadUrl(nested, false, onMirror: alternatives.add);
+    await send(opened.last, 'mirror', mirror.replaceFirst('_9.', '_8.'));
+    expect(alternatives, isEmpty);
+    await send(opened.last, 'mirror', mirror);
+    expect(alternatives, [mirror]);
+    expect(candidates, isEmpty);
+    expect(results, isEmpty);
+  });
+
+  test('explicit region denial fails quickly and never exposes a URL',
+      () async {
+    await controller.loadUrl(page, false);
+    await send(opened.single, 'region', page);
+    expect(errors.single, isA<VideoSourceRejectedException>());
+    expect(errors.single.toString(), contains('403'));
+    expect(errors.single.toString(), isNot(contains(page)));
+  });
+
+  test('an HLS rejection cannot override a working replacement playlist',
+      () async {
+    await controller.loadUrl(page, false);
+    await send(opened.single, 'hls404', 'https://cdn.test/missing.m3u8');
+    await send(opened.single, 'media', media);
+    expect(results.single.url, media);
+    await controller.unloadPage();
+    expect(errors, isEmpty);
+  });
+
+  test('a login hint is limited to the verified site', () async {
+    await controller.loadUrl(page, false);
+    await send(opened.last, 'login', page);
+    expect(errors, isEmpty);
+    await controller.loadUrl('https://www.huazidm.com/', false);
+    await send(opened.last, 'login', 'https://www.huazidm.com/');
+    expect(errors.single.toString(), contains('登录'));
+  });
+
+  test('verified mirror recovers once with original offset', () async {
+    final loaded = <String>[];
+    messenger.setMockMethodCallHandler(bridge, (call) async {
+      if (call.method != 'open') return null;
+      final id = call.arguments['id'] as int;
+      final url = call.arguments['url'] as String;
+      loaded.add(url);
+      if (url == wrapper) {
+        await send(id, 'media', nested);
+        await send(id, 'failed', '');
+      } else if (url == nested) {
+        await send(id, 'mirror', mirror);
+      } else if (url == mirror) {
+        await send(id, 'media', media);
+      }
+      return null;
+    });
+    final service = WebViewVideoSourceService(
+      controllerFactory: () => controller,
+      prepareFeatures: () async {},
+      diagnosticSink: (_) {},
+      nestedPageTimeout: const Duration(milliseconds: 100),
+    );
+    addTearDown(service.dispose);
+    final source =
+        await service.resolve(wrapper, useLegacyParser: false, offset: 29);
+    expect(loaded, [wrapper, nested, mirror]);
+    expect(source.url, media);
+    expect(source.offset, 29);
   });
 
   test('rejects stale, ad, blob, non-media HTML and duplicate replies',

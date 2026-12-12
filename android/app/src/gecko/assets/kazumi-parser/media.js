@@ -1,6 +1,35 @@
 // Each document can report only media discoveries to its own private session.
 (() => {
   const sent = new Set();
+  if (window === top && location.origin === 'https://www.huazidm.com') {
+    // Do not interpret a login link in the navigation bar as a player error.
+    setTimeout(() => {
+      if (document.querySelector('video, iframe')) return;
+      const text = document.body?.innerText || '';
+      if (text.includes('花子提示') && text.includes('请登录后使用')) {
+        report('login', location.href);
+      }
+    }, 6000);
+  }
+  if (window === top) document.addEventListener('DOMContentLoaded', () => {
+    const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
+    if (status === 403 && /^region restricted$/i.test(document.title.trim())) {
+      report('region', location.href);
+      return;
+    }
+    // A nested LMM player may list other editions and episodes. Only admit
+    // the site's own second line for the selected, identically titled episode.
+    if (location.origin !== 'https://www.lmm21.com' || status !== 200) return;
+    const path = location.pathname.match(/^\/play\/(\d+)_1_(\d+)\.html$/);
+    if (!path) return;
+    const links = Array.from(document.querySelectorAll('.module-player-list .scroll-content > a'));
+    const current = links.filter(a => a.matches('.selected') && a.href === location.href);
+    if (current.length !== 1 || !current[0].title.trim()) return;
+    const second = location.origin + '/play/' + path[1] + '_2_' + path[2] + '.html';
+    const matches = links.filter(a => a.href === second && a.title === current[0].title &&
+      a.textContent.trim() === current[0].textContent.trim());
+    if (matches.length === 1) report('mirror', second);
+  }, {once:true});
   // One bounded, content-free progress sample for slow players.
   let errors = 0;
   addEventListener('error', () => errors++, true);
@@ -48,9 +77,10 @@
   document.addEventListener('kazumi-hls', e => {
     if (typeof e.detail !== 'string' || e.detail.length > 4200000) return;
     try {
-      const {url, body} = JSON.parse(e.detail);
+      const {url, body, status} = JSON.parse(e.detail);
       if (typeof url !== 'string') return;
-      if (body === null) report('media', url);
+      if (status === 403 || status === 404 || status === 410) report('hls' + status, url);
+      else if (body === null) report('media', url);
       else if (typeof body === 'string' && body.length <= 2097152 && /^\s*#EXTM3U(?:\s|$)/.test(body)) {
         report('playlist', url, body);
       }

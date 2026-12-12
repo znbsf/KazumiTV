@@ -172,6 +172,9 @@ internal class GeckoParserBridge(context: Context, private val messenger: Binary
                     }
                 }
                 if (kind == "media" || kind == "frame") signal(kind, src)
+                if (sender.isTopLevel && kind in listOf("mirror", "region", "login", "hls403", "hls404", "hls410")) {
+                    signal(kind, src)
+                }
                 if (kind == "playlist") {
                     val body = message.optString("playlist")
                     if (body.length <= 2097152 && body.trimStart().startsWith("#EXTM3U")) {

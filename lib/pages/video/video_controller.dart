@@ -1117,6 +1117,8 @@ abstract class _VideoPageController with Store implements Disposable {
         _failLoading('视频已解析，但播放器加载失败。请重试当前集或更换线路');
         _playbackSessions.cancel();
       }
+    } on VideoSourceRejectedException catch (e) {
+      if (!session.isStale) _failLoading(e.message);
     } on VideoSourceTimeoutException {
       if (session.isStale) {
         return;

@@ -12,6 +12,7 @@ class VideoGeckoImpl extends VideoWebviewController<void> {
   static int _sequence = 0;
   int? _active;
   bool _disposed = false;
+  Timer? _rejectionTimer;
 
   static Future<bool> prepare() async {
     try {
@@ -37,7 +38,7 @@ class VideoGeckoImpl extends VideoWebviewController<void> {
 
   @override
   Future<void> loadUrl(String url, bool useLegacyParser,
-      {int offset = 0}) async {
+      {int offset = 0, void Function(String)? onMirror}) async {
     await unloadPage();
     if (_disposed) throw const VideoSourceCancelledException();
     final id = ++_sequence;
@@ -57,6 +58,33 @@ class VideoGeckoImpl extends VideoWebviewController<void> {
       final src = args['url'];
       if (src is! String || src.length > 8192) return;
       if (!isVideoParserNetworkUrl(src) || isVideoParserAdUrl(src)) return;
+      if (call.method == 'login' && Uri.parse(src).host == 'www.huazidm.com') {
+        notifyVideoSourceError(
+            const VideoSourceRejectedException('花子动漫提示此线路需要登录，请更换线路或来源'));
+        return;
+      }
+      if (call.method == 'region') {
+        notifyVideoSourceError(
+            const VideoSourceRejectedException('此来源限制当前地区播放（HTTP 403），请更换来源'));
+        return;
+      }
+      if (call.method == 'mirror') {
+        if (isSameLmmEpisode(url, src)) onMirror?.call(src);
+        return;
+      }
+      if (!useLegacyParser &&
+          const {'hls403', 'hls404', 'hls410'}.contains(call.method)) {
+        final status = call.method.substring(3);
+        reportDiagnostic('hls_rejected', src, 'http=$status');
+        // Give the page time to retry or select a different playlist.
+        _rejectionTimer ??= Timer(const Duration(seconds: 3), () {
+          if (_active != id || _disposed || isVideoSourceLoaded) return;
+          notifyVideoSourceError(VideoSourceRejectedException(status == '403'
+              ? '播放列表被服务器拒绝（HTTP 403），请更换线路或来源'
+              : '播放列表不存在（HTTP $status），请更换线路或来源'));
+        });
+        return;
+      }
       if (call.method == 'status') {
         final detail = args['detail'];
         if (detail is String) reportDiagnostic('gecko_page', src, detail);
@@ -97,6 +125,8 @@ class VideoGeckoImpl extends VideoWebviewController<void> {
 
   @override
   Future<void> unloadPage() async {
+    _rejectionTimer?.cancel();
+    _rejectionTimer = null;
     final id = _active;
     if (id == null) return;
     _active = null;

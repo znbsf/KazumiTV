@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/player/media_runtime.dart';
+import 'package:kazumi/services/player/player_error_mapper.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
 import 'package:kazumi/services/video_source/webview_video_source_service.dart';
@@ -80,6 +81,9 @@ class _ProbeState extends State<_Probe> {
             timeout: Duration(seconds: c['seconds'] ?? 15),
           );
           final usedGecko = traces.any((s) => s.contains('geckoview'));
+          final uri = Uri.parse(source.url);
+          mark(
+              '$name host=${uri.host} hls=${uri.path.endsWith(".m3u8")} local=${uri.host.isEmpty}');
           if (usedGecko == system || source.offset != 3) {
             throw StateError('wrong parser or offset');
           }
@@ -98,14 +102,20 @@ class _ProbeState extends State<_Probe> {
           if (c['play'] == true) await _play(name, source);
           mark('$name PASS');
         } catch (e) {
+          if (e is VideoSourceRejectedException) mark('$name ${e.message}');
           mark(
               '$name ${e.runtimeType} ms=${clock.elapsedMilliseconds} gecko=${traces.any((s) => s.contains('geckoview'))}');
         } finally {
           for (final trace in traces) {
             for (final event in jsonDecode(trace)['events']) {
-              if (event['stage'] == 'gecko_page') {
+              if (const {
+                'gecko_page',
+                'same_episode',
+                'fallback',
+                'hls_rejected'
+              }.contains(event['stage'])) {
                 debugPrint(
-                    'GECKO_QA $name ${event["resource"]} ${event["detail"]}');
+                    'GECKO_QA $name ${event["stage"]} ${event["resource"]} ${event["detail"]}');
               }
             }
           }
@@ -119,8 +129,18 @@ class _ProbeState extends State<_Probe> {
   }
 
   Future<void> _play(String name, VideoSource source) async {
-    final player =
-        createMediaPlayer(configuration: const PlayerConfiguration(osc: false));
+    final player = createMediaPlayer(
+        configuration:
+            const PlayerConfiguration(osc: false, logLevel: MPVLogLevel.warn));
+    final hint = PlaybackHttpHint();
+    final logs = player.stream.log.listen((event) {
+      if (['warn', 'error', 'fatal'].contains(event.level)) {
+        hint.observe(event.text);
+      }
+    });
+    final errors = player.stream.error.listen((error) {
+      debugPrint('GECKO_QA $name playerError ${hint.take() ?? "unknown"}');
+    });
     try {
       final view = VideoController(player,
           configuration: const VideoControllerConfiguration(
@@ -149,6 +169,8 @@ class _ProbeState extends State<_Probe> {
       }
     } finally {
       if (mounted) setState(() => video = null);
+      await errors.cancel();
+      await logs.cancel();
       await player.dispose();
     }
   }

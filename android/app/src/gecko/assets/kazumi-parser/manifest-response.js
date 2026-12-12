@@ -4,11 +4,15 @@
   const methods = new WeakMap();
   // Hls.js may use a blob: URL for <video> and never expose a text
   // response. Mirror the Android parser's GET-only manifest detection.
-  function manifest(method, value) {
+  function manifest(method, value, status) {
     if (method !== 'GET') return;
     try {
       const url = new URL(value, document.baseURI);
-      if (/\.m3u8$/i.test(url.pathname)) {
+      if ([403, 404, 410].includes(status) && /\.m3u8\b/i.test(url.href)) {
+        document.dispatchEvent(new CustomEvent('kazumi-hls', {
+          detail: JSON.stringify({url: url.href, status})
+        }));
+      } else if (status < 400 && /\.m3u8$/i.test(url.pathname)) {
         document.dispatchEvent(new CustomEvent('kazumi-hls', {
           detail: JSON.stringify({url: url.href, body: null})
         }));
@@ -24,11 +28,15 @@
   const fetchPage = window.fetch;
   window.fetch = function(input, options) {
     const method = String(options?.method || input?.method || 'GET').toUpperCase();
+    const url = input instanceof Request ? input.url : input;
     const request = fetchPage.apply(this, arguments);
-    manifest(method, input instanceof Request ? input.url : input);
     return request.then(response => {
-      methods.set(response, method);
+      if (response.ok) methods.set(response, method);
+      manifest(method, url, response.status);
       return response;
+    }, error => {
+      if (error?.name === 'TypeError') manifest(method, url, 0);
+      throw error;
     });
   };
   const read = Response.prototype.text;
@@ -39,22 +47,26 @@
     });
   };
   const open = XMLHttpRequest.prototype.open;
-  const send = XMLHttpRequest.prototype.send;
   const urls = new WeakMap();
   XMLHttpRequest.prototype.open = function(method, url) {
     const result = open.apply(this, arguments);
-    if (!methods.has(this)) this.addEventListener('load', () => {
-      if (!this.responseType || this.responseType === 'text') {
-        playlist(this.responseURL, methods.get(this), this.responseText);
-      }
-    });
+    if (!methods.has(this)) {
+      this.addEventListener('readystatechange', () => {
+        if (this.readyState === 2) manifest(methods.get(this), urls.get(this), this.status);
+      });
+      // A network failure may have no HTTP status. Preserve the original
+      // GET-only candidate for the native player, but never retry a known denial.
+      this.addEventListener('error', () => {
+        if (!this.status) manifest(methods.get(this), urls.get(this), 0);
+      });
+      this.addEventListener('load', () => {
+        if (this.status < 400 && (!this.responseType || this.responseType === 'text')) {
+          playlist(this.responseURL, methods.get(this), this.responseText);
+        }
+      });
+    }
     methods.set(this, String(method).toUpperCase());
     urls.set(this, url);
-    return result;
-  };
-  XMLHttpRequest.prototype.send = function() {
-    const result = send.apply(this, arguments);
-    manifest(methods.get(this), urls.get(this));
     return result;
   };
 })();

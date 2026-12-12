@@ -37,6 +37,16 @@ class VideoSource {
       'VideoSource(url: $url, offset: $offset, type: $type, format: $format)';
 }
 
+/// An explicit response from the page or its media server. Never display
+/// the URL or any server-supplied text in a playback error.
+class VideoSourceRejectedException implements Exception {
+  const VideoSourceRejectedException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 视频源未找到异常
 class VideoSourceNotFoundException implements Exception {
   final String message;

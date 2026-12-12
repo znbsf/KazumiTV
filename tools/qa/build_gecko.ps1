@@ -20,7 +20,7 @@ try {
     )
     $flutterArgs = $properties | ForEach-Object { "--android-project-arg=$_" }
     flutter build apk --config-only "--$($mode.ToLowerInvariant())" --pub --flavor tv @flutterArgs `
-        --target-platform $platforms --split-per-abi --build-name=0.4.10-gecko.1 --build-number=21001
+        --target-platform $platforms --split-per-abi --build-name=0.4.10-gecko.2 --build-number=21002
     if ($LASTEXITCODE) { throw 'Flutter configuration failed' }
     $gradleArgs = @($properties | ForEach-Object { "-P$_" })
     if ($InitScript) { $gradleArgs += @('-I', $InitScript) }

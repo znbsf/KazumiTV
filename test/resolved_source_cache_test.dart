@@ -52,6 +52,12 @@ void main() {
         throwsA(isA<VideoSourceTimeoutException>()));
   });
 
+  test('an explicit server rejection is not masked by a cached URL', () async {
+    await seed('A/1/2');
+    const denied = VideoSourceRejectedException('HTTP 403');
+    await expectLater(fail('A/1/2', error: denied), throwsA(same(denied)));
+  });
+
   test('never uses episode 2 for episode 3 or another source or road',
       () async {
     await seed('A/1/2');
