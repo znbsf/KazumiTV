@@ -8,6 +8,15 @@ allprojects {
 rootProject.buildDir = '../build'
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
+    if (project.findProperty('kazumiTvGecko') == 'true') {
+        // AGP 9 checks the library's own release classpath. Older plugins
+        // pin SDK 31/33, AndroidX needs 34 and flutter_plugin_android_lifecycle needs 36.
+        pluginManager.withPlugin('com.android.library') {
+            androidComponents.finalizeDsl { dsl ->
+                if (dsl.compileSdk != null && dsl.compileSdk < 36) dsl.compileSdk = 36
+            }
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(':app')
