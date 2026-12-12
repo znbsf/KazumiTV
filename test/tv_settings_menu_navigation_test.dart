@@ -34,6 +34,13 @@ void main() {
     await Hive.close();
     await dir.delete(recursive: true);
   });
+  test('resetting playback settings restores system WebView priority', () async {
+    expect(GStorage.getSetting(SettingsKeys.preferGecko), isFalse);
+    await GStorage.putSetting(SettingsKeys.preferGecko, true);
+    expect(GStorage.getSetting(SettingsKeys.preferGecko), isTrue);
+    await GStorage.resetPlayerSettings();
+    expect(GStorage.getSetting(SettingsKeys.preferGecko), isFalse);
+  });
   testWidgets('ST-6 TV hides swipe gesture and retains remote long press speed',
       (tester) async {
     TvMode.setEnabledForTesting(true);
@@ -53,6 +60,7 @@ void main() {
               routerConfig: ModularApp.routerConfigOf(context))),
     ));
     await tester.pumpAndSettle();
+    expect(find.text('优先使用 GeckoView 解析'), findsNothing);
     final scrollable = find
         .descendant(
             of: find.byType(PlayerSettingsPage),

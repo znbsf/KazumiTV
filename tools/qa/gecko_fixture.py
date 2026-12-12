@@ -6,13 +6,19 @@ from pathlib import Path
 
 ROOT = "http://127.0.0.1:18657"
 CASES = [
-    dict(name="system", url=ROOT + "/modern", system=True, seconds=4),
-    dict(name="modern", url=ROOT + "/modern", play=True),
-    dict(name="iframe", url=ROOT + "/outer"),
-    dict(name="xhr", url=ROOT + "/blob", manifest=True),
-    dict(name="post", url=ROOT + "/playlist", playlist=True),
+    dict(name="classic", url=ROOT + "/classic", geckoFirst=False, order="system", play=True),
+    dict(name="modern", url=ROOT + "/modern", order="system,gecko", play=True),
+    dict(name="iframe", url=ROOT + "/outer", order="system,gecko"),
+    dict(name="xhr", url=ROOT + "/blob", geckoFirst=True, order="gecko", manifest=True),
+    dict(name="post", url=ROOT + "/playlist", geckoFirst=True, order="gecko", playlist=True),
+    dict(name="reverse", url=ROOT + "/old", geckoFirst=True, order="gecko,system", seconds=5),
+    dict(name="settings"),
 ]
 PAGES = {
+    "/classic": '<video src="/movie.mp4"></video>',
+    "/old": """<video></video><script>
+        if (!window.globalThis) document.querySelector('video').src = '/movie.mp4';
+    </script>""",
     "/modern": """<!doctype html><body><script>
         const options = {film: {src: '/movie.mp4'}};
         const v = document.createElement('video');

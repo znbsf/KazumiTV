@@ -14,11 +14,16 @@ class VideoGeckoImpl extends VideoWebviewController<void> {
   bool _disposed = false;
   Timer? _rejectionTimer;
 
-  static Future<bool> prepare() async {
+  // The capability check must not create a GeckoRuntime or install extensions.
+  static Future<bool> isAvailable() =>
+      _probe('isAvailable', const Duration(seconds: 1));
+
+  static Future<bool> prepare() =>
+      _probe('prepare', const Duration(seconds: 5));
+
+  static Future<bool> _probe(String method, Duration timeout) async {
     try {
-      return await _channel
-              .invokeMethod<bool>('prepare')
-              .timeout(const Duration(seconds: 5)) ??
+      return await _channel.invokeMethod<bool>(method).timeout(timeout) ??
           false;
     } on MissingPluginException {
       return false; // Standard APK or detached Activity.

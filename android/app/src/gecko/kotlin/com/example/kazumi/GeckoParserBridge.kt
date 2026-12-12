@@ -89,6 +89,7 @@ internal class GeckoParserBridge(context: Context, private val messenger: Binary
         val id = call.argument<Int>("id")
         try {
             when {
+                call.method == "isAvailable" -> reply.success(!detached)
                 call.method == "prepare" -> prepare(app).accept(
                     { reply.success(!detached && it != null) },
                     { error ->

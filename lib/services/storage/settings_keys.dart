@@ -89,6 +89,11 @@ class SettingsKeys {
   static const showNumericShortcutBadges = SettingKey<bool>(
       'showNumericShortcutBadges', true,
       group: SettingGroup.interface);
+  static const preferGecko = SettingKey<bool>(
+    'preferGecko',
+    false,
+    group: SettingGroup.player,
+  );
   static const hAenable = SettingKey<bool>(
     _SettingBoxKey.hAenable,
     true,
@@ -619,6 +624,7 @@ class SettingsKeys {
     sourceHealthPreferences,
     firstSourceAutoSelect,
     showNumericShortcutBadges,
+    preferGecko,
     hAenable,
     hardwareDecoder,
     searchEnhanceEnable,

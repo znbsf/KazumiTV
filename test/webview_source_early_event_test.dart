@@ -6,6 +6,7 @@ import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
 import 'package:kazumi/services/video_source/webview_video_source_service.dart';
@@ -28,6 +29,124 @@ class _TempPath extends PathProviderPlatform {
 }
 
 void main() {
+  group('TV parser priority', () {
+    late _FakeWebviewController system, gecko;
+    late WebViewVideoSourceService service;
+    late ParserOrder order;
+    late int preparations;
+    late Future<bool> Function() prepare;
+    setUp(() {
+      order = ParserOrder.systemFirst;
+      preparations = 0;
+      prepare = () async => true;
+      system = _FakeWebviewController();
+      gecko = _FakeWebviewController();
+      system.onLoad = (_) async => system.emit(_firstVideo);
+      gecko.onLoad = (_) async => gecko.emit(_secondVideo);
+      service = WebViewVideoSourceService(
+        parserOrder: () async => order,
+        prepareFeatures: () async {},
+        prepareGecko: () {
+          preparations++;
+          return prepare();
+        },
+        controllerFactory: () => system,
+        geckoFactory: () => gecko,
+        diagnosticSink: (_) {},
+      );
+      addTearDown(service.dispose);
+    });
+    Future<VideoSource> resolve() => service.resolve(_firstPage,
+        useLegacyParser: true,
+        offset: 7,
+        timeout: const Duration(milliseconds: 150));
+
+    test('system hit never starts Gecko, preference changes on next resolve',
+        () async {
+      expect((await resolve()).url, _firstVideo);
+      expect(preparations, 0);
+      order = ParserOrder.geckoFirst;
+      expect((await resolve()).url, _secondVideo);
+      expect(system.disposals, 1);
+      expect(gecko.loads, hasLength(1));
+    });
+    test('system timeout retries the same episode, offset and parser mode',
+        () async {
+      system.onLoad = null;
+      expect((await resolve()).offset, 7);
+      expect(gecko.loads, system.loads);
+      expect(system.disposals, 1);
+    });
+    test('platform init failure retries and the next episode starts over',
+        () async {
+      system.initFailure = PlatformException(code: 'unavailable');
+      expect((await resolve()).url, _secondVideo);
+      expect(system.disposals, 1);
+      system = _FakeWebviewController();
+      system.onLoad = (_) async => system.emit(_firstVideo);
+      expect((await resolve()).url, _firstVideo);
+      expect(gecko.disposals, 1);
+    });
+    test('Gecko unavailable falls back to system', () async {
+      order = ParserOrder.geckoFirst;
+      prepare = () async => false;
+      expect((await resolve()).url, _firstVideo);
+      expect(gecko.initializations, 0);
+    });
+    test('both fail once without cycling', () async {
+      order = ParserOrder.geckoFirst;
+      gecko.onLoad =
+          (_) async => gecko.emitError(const VideoSourceNotFoundException());
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceNotFoundException>()));
+      expect(gecko.loads, hasLength(1));
+      expect(system.loads, hasLength(1));
+    });
+    test('explicit rejection does not retry', () async {
+      system.onLoad = (_) async =>
+          system.emitError(const VideoSourceRejectedException('403'));
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceRejectedException>()));
+      expect(preparations, 0);
+    });
+    test('system only never tries Gecko after failure', () async {
+      order = ParserOrder.systemOnly;
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceNotFoundException>()));
+      expect(preparations, 0);
+    });
+    test('cancel during first page prevents retry', () async {
+      system.onLoad = null;
+      final result = resolve();
+      await system.firstLoadStarted.future;
+      service.cancel();
+      await expectLater(result, throwsA(isA<VideoSourceCancelledException>()));
+      expect(preparations, 0);
+    });
+    test('cancel during fallback preparation prevents late controller creation',
+        () async {
+      final started = Completer<void>();
+      final gate = Completer<bool>();
+      prepare = () {
+        started.complete();
+        return gate.future;
+      };
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      final result = resolve();
+      await started.future;
+      service.cancel();
+      await expectLater(result, throwsA(isA<VideoSourceCancelledException>()));
+      gate.complete(true);
+      await _flushAsync();
+      expect(gecko.initializations, 0);
+    });
+  });
+
   test('non-GET HLS becomes a local playlist for playback and download',
       () async {
     final dir = await Directory.systemTemp.createTemp('kazumi-hls-');

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:kazumi/pages/settings/player_settings.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/player/media_runtime.dart';
 import 'package:kazumi/services/player/player_error_mapper.dart';
@@ -13,7 +14,6 @@ import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
 import 'package:kazumi/services/video_source/webview_video_source_service.dart';
 import 'package:kazumi/utils/http_headers.dart';
-import 'package:kazumi/webview/video/impl/video_webview_impl.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 // ignore: depend_on_referenced_packages
@@ -65,10 +65,23 @@ class _ProbeState extends State<_Probe> {
           jsonDecode(await utf8.decoder.bind(response).join()) as List;
       for (final c in cases) {
         final String name = c['name'];
-        final system = c['system'] == true;
+        if (name == 'settings') {
+          mark(
+              'settings preferGecko=${GStorage.getSetting(SettingsKeys.preferGecko)}');
+          if (mounted) {
+            await Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const PlayerSettingsPage()));
+          }
+          mark(
+              'returned preferGecko=${GStorage.getSetting(SettingsKeys.preferGecko)}');
+          continue;
+        }
+        if (c.containsKey('geckoFirst')) {
+          await GStorage.putSetting(
+              SettingsKeys.preferGecko, c['geckoFirst'] == true);
+        }
         final traces = <String>[];
         final service = WebViewVideoSourceService(
-          controllerFactory: system ? VideoWebviewImpl.new : null,
           diagnosticSink: traces.add,
         );
         final clock = Stopwatch()..start();
@@ -84,7 +97,14 @@ class _ProbeState extends State<_Probe> {
           final uri = Uri.parse(source.url);
           mark(
               '$name host=${uri.host} hls=${uri.path.endsWith(".m3u8")} local=${uri.host.isEmpty}');
-          if (usedGecko == system || source.offset != 3) {
+          final attempts = traces
+              .expand((s) => jsonDecode(s)['events'] as List)
+              .where((e) => e['stage'] == 'initialize')
+              .map((e) => e['detail'].split(' ').first.split('=').last)
+              .join(',');
+          mark('$name order=$attempts');
+          if ((c['order'] != null && attempts != c['order']) ||
+              source.offset != 3) {
             throw StateError('wrong parser or offset');
           }
           if (c['manifest'] == true &&
@@ -110,6 +130,7 @@ class _ProbeState extends State<_Probe> {
             for (final event in jsonDecode(trace)['events']) {
               if (const {
                 'gecko_page',
+                'retry',
                 'same_episode',
                 'fallback',
                 'hls_rejected'

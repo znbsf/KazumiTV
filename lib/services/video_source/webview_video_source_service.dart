@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart'
+    show PlatformException, MissingPluginException;
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/webview/video/impl/video_gecko_impl.dart';
@@ -11,19 +13,23 @@ import 'package:kazumi/webview/video/video_webview_controller.dart';
 import 'package:kazumi/webview/video/video_parser_url.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
 
-/// WebView 视频源解析服务
-///
-/// 使用 WebView 解析视频页面，提取视频源 URL。
-/// WebView 实例在服务生命周期内复用，切换集数时调用 unloadPage 释放页面资源，
-/// 仅在 [dispose] 时才真正销毁 WebView。
+enum ParserOrder { systemOnly, systemFirst, geckoFirst }
+
+/// 同一内核可跨集复用。切换内核前先卸页、取消订阅并销毁旧实例。
 class WebViewVideoSourceService implements IVideoSourceService {
   WebViewVideoSourceService({
     VideoWebviewController Function()? controllerFactory,
+    Future<ParserOrder> Function() parserOrder = _currentOrder,
+    Future<bool> Function() prepareGecko = VideoGeckoImpl.prepare,
+    VideoWebviewController Function() geckoFactory = VideoGeckoImpl.new,
     Future<void> Function() prepareFeatures = WebViewFeatureService.initialize,
     Duration cleanupTimeout = const Duration(seconds: 2),
     Duration nestedPageTimeout = const Duration(seconds: 10),
     PlaybackTraceSink? diagnosticSink,
   })  : _prepareFeatures = prepareFeatures,
+        _parserOrder = parserOrder,
+        _prepareGecko = prepareGecko,
+        _geckoFactory = geckoFactory,
         _nestedPageTimeout = nestedPageTimeout,
         _cleanupTimeout = cleanupTimeout,
         _diagnosticSink = diagnosticSink,
@@ -31,18 +37,27 @@ class WebViewVideoSourceService implements IVideoSourceService {
 
   final VideoWebviewController Function()? _controllerFactory;
 
-  Future<bool> _prepareParser() async {
-    // A private GeckoSession cannot inherit the WebView proxy override.
-    if (_controllerFactory == null &&
-        Platform.isAndroid &&
-        TvMode.enabled &&
-        !GStorage.getSetting(SettingsKeys.proxyEnable) &&
-        await VideoGeckoImpl.prepare() &&
-        !GStorage.getSetting(SettingsKeys.proxyEnable)) {
-      return true;
+  final Future<ParserOrder> Function() _parserOrder;
+  final Future<bool> Function() _prepareGecko;
+  final VideoWebviewController Function() _geckoFactory;
+  bool _usingGecko = false;
+
+  // A private GeckoSession cannot inherit the WebView proxy override.
+  static bool get _proxyEnabled =>
+      Platform.isAndroid &&
+      TvMode.enabled &&
+      GStorage.getSetting(SettingsKeys.proxyEnable);
+
+  static Future<ParserOrder> _currentOrder() async {
+    if (!Platform.isAndroid ||
+        !TvMode.enabled ||
+        _proxyEnabled ||
+        !await VideoGeckoImpl.isAvailable()) {
+      return ParserOrder.systemOnly;
     }
-    await _prepareFeatures();
-    return false;
+    return GStorage.getSetting(SettingsKeys.preferGecko)
+        ? ParserOrder.geckoFirst
+        : ParserOrder.systemFirst;
   }
 
   final Future<void> Function() _prepareFeatures;
@@ -98,82 +113,139 @@ class WebViewVideoSourceService implements IVideoSourceService {
     required int offset,
     required Duration timeout,
   }) async {
+    try {
+      request.throwIfNotCurrent(_activeRequest);
+      final order = await _parserOrder();
+      request.throwIfNotCurrent(_activeRequest);
+      final geckoFirst = order == ParserOrder.geckoFirst;
+      final dual = order != ParserOrder.systemOnly;
+      Future<VideoSource> attempt(bool gecko) async {
+        request.throwIfNotCurrent(_activeRequest);
+        if (_webview != null && _usingGecko != gecko) {
+          await _retireWebview();
+          request.throwIfNotCurrent(_activeRequest);
+        }
+        _usingGecko = gecko;
+        // Bound the extra system attempt while retaining the full Gecko
+        // budget for nested players. Single-engine builds are unchanged.
+        const systemLimit = Duration(seconds: 6);
+        final quickSystem = dual && !gecko && timeout > systemLimit;
+        return _resolveEpisode(request, episodeUrl,
+            useLegacyParser: useLegacyParser,
+            offset: offset,
+            systemBeforeGecko: order == ParserOrder.systemFirst && !gecko,
+            timeout: quickSystem ? systemLimit : timeout);
+      }
+
+      try {
+        return await attempt(geckoFirst);
+      } catch (error) {
+        request.throwIfNotCurrent(_activeRequest);
+        if (!dual ||
+            (!geckoFirst && _proxyEnabled) ||
+            !(error is VideoSourceTimeoutException ||
+                error is VideoSourceNotFoundException ||
+                error is PlatformException ||
+                error is MissingPluginException ||
+                error is TimeoutException)) {
+          rethrow;
+        }
+        PlaybackTrace('parser_fallback', sink: _diagnosticSink)
+          ..event('retry',
+              detail: 'order=${order.name} reason=${error.runtimeType}')
+          ..finish('retry');
+        return await attempt(!geckoFirst);
+      }
+    } finally {
+      if (identical(_activeRequest, request)) _activeRequest = null;
+    }
+  }
+
+  Future<VideoSource> _resolveEpisode(
+    _ResolveRequest request,
+    String episodeUrl, {
+    required bool useLegacyParser,
+    required int offset,
+    required bool systemBeforeGecko,
+    required Duration timeout,
+  }) async {
     final clock = Stopwatch()..start();
     final candidates = <String>{};
     final originalPage = Uri.tryParse(episodeUrl)?.removeFragment();
     try {
-      try {
-        return await _resolvePage(request, episodeUrl,
-            useLegacyParser: useLegacyParser,
-            offset: offset,
-            timeout: timeout, onCandidate: (url) {
-          final candidate = nestedVideoPageUrl(url);
-          if (candidate != null &&
-              Uri.parse(candidate).removeFragment() != originalPage &&
-              candidates.length < 2) {
-            candidates.add(candidate);
-          }
-          return candidates.length == 1 &&
-              !useLegacyParser &&
-              _nestedPageTimeout > Duration.zero &&
-              _webview is VideoGeckoImpl &&
-              isLmmWrapper(episodeUrl, candidates.single);
-        });
-      } catch (error) {
-        request.throwIfNotCurrent(_activeRequest);
-        if (error is! VideoSourceTimeoutException &&
-            error is! VideoSourceNotFoundException) {
-          rethrow;
+      return await _resolvePage(request, episodeUrl,
+          useLegacyParser: useLegacyParser,
+          offset: offset,
+          timeout: timeout, onCandidate: (url) {
+        final candidate = nestedVideoPageUrl(url);
+        if (candidate != null &&
+            Uri.parse(candidate).removeFragment() != originalPage &&
+            candidates.length < 2) {
+          candidates.add(candidate);
         }
-        final remaining = timeout + _nestedPageTimeout - clock.elapsed;
-        if (candidates.length != 1 ||
-            remaining <= Duration.zero ||
-            _nestedPageTimeout <= Duration.zero) {
-          rethrow;
-        }
-        final budget =
-            remaining < _nestedPageTimeout ? remaining : _nestedPageTimeout;
-        final page = candidates.single;
-        final trace = PlaybackTrace('nested_page', sink: _diagnosticSink);
-        trace.event('fallback',
-            url: page,
-            detail:
-                'reason=${error.runtimeType} hop=1 timeoutMs=${budget.inMilliseconds}');
-        try {
-          // No recursive candidate collection. The only extra attempt is a
-          // verified sibling of the same nested episode inside the original deadline.
-          String? mirror;
-          final allowMirror =
-              !useLegacyParser && isLmmWrapper(episodeUrl, page);
-          late final VideoSource source;
-          try {
-            source = await _resolvePage(request, page,
-                useLegacyParser: useLegacyParser,
-                offset: offset,
-                onMirror: allowMirror ? (url) => mirror = url : null,
-                timeout: budget);
-          } on VideoSourceTimeoutException {
-            request.throwIfNotCurrent(_activeRequest);
-            final next = mirror;
-            final left = timeout + _nestedPageTimeout - clock.elapsed;
-            if (next == null || left <= Duration.zero) rethrow;
-            trace.event('same_episode', url: next);
-            source = await _resolvePage(request, next,
-                useLegacyParser: false,
-                offset: offset,
-                timeout: left < _nestedPageTimeout ? left : _nestedPageTimeout);
-          }
-          trace.finish('resolved');
-          return source;
-        } catch (error) {
-          trace.finish(
-              error is VideoSourceCancelledException ? 'cancelled' : 'failed',
-              error: error);
-          rethrow;
-        }
+        return candidates.length == 1 &&
+            !useLegacyParser &&
+            _nestedPageTimeout > Duration.zero &&
+            (_webview is VideoGeckoImpl || systemBeforeGecko) &&
+            isLmmWrapper(episodeUrl, candidates.single);
+      });
+    } catch (error) {
+      request.throwIfNotCurrent(_activeRequest);
+      if (error is! VideoSourceTimeoutException &&
+          error is! VideoSourceNotFoundException) {
+        rethrow;
       }
-    } finally {
-      if (identical(_activeRequest, request)) _activeRequest = null;
+      final remaining = timeout + _nestedPageTimeout - clock.elapsed;
+      if (candidates.length != 1 ||
+          remaining <= Duration.zero ||
+          _nestedPageTimeout <= Duration.zero) {
+        rethrow;
+      }
+      final budget =
+          remaining < _nestedPageTimeout ? remaining : _nestedPageTimeout;
+      final page = candidates.single;
+      // Only Gecko can follow the verified sibling on this wrapper.
+      if (systemBeforeGecko &&
+          !useLegacyParser &&
+          isLmmWrapper(episodeUrl, page)) {
+        rethrow;
+      }
+      final trace = PlaybackTrace('nested_page', sink: _diagnosticSink);
+      trace.event('fallback',
+          url: page,
+          detail:
+              'reason=${error.runtimeType} hop=1 timeoutMs=${budget.inMilliseconds}');
+      try {
+        // No recursive candidate collection. The only extra attempt is a
+        // verified sibling of the same nested episode inside the original deadline.
+        String? mirror;
+        final allowMirror = !useLegacyParser && isLmmWrapper(episodeUrl, page);
+        late final VideoSource source;
+        try {
+          source = await _resolvePage(request, page,
+              useLegacyParser: useLegacyParser,
+              offset: offset,
+              onMirror: allowMirror ? (url) => mirror = url : null,
+              timeout: budget);
+        } on VideoSourceTimeoutException {
+          request.throwIfNotCurrent(_activeRequest);
+          final next = mirror;
+          final left = timeout + _nestedPageTimeout - clock.elapsed;
+          if (next == null || left <= Duration.zero) rethrow;
+          trace.event('same_episode', url: next);
+          source = await _resolvePage(request, next,
+              useLegacyParser: false,
+              offset: offset,
+              timeout: left < _nestedPageTimeout ? left : _nestedPageTimeout);
+        }
+        trace.finish('resolved');
+        return source;
+      } catch (error) {
+        trace.finish(
+            error is VideoSourceCancelledException ? 'cancelled' : 'failed',
+            error: error);
+        rethrow;
+      }
     }
   }
 
@@ -191,7 +263,8 @@ class WebViewVideoSourceService implements IVideoSourceService {
     final trace = PlaybackTrace('parser', sink: _diagnosticSink);
     trace.event('initialize',
         url: episodeUrl,
-        detail: 'legacy=$useLegacyParser timeoutMs=${timeout.inMilliseconds}');
+        detail:
+            'engine=${_usingGecko ? "gecko" : "system"} legacy=$useLegacyParser timeoutMs=${timeout.inMilliseconds}');
     StreamSubscription<VideoParserDiagnostic>? diagnosticSubscription;
     StreamSubscription<String>? candidateSubscription;
     Timer? handoff;
@@ -201,17 +274,17 @@ class WebViewVideoSourceService implements IVideoSourceService {
     StreamSubscription<VideoParserEvent>? parserSubscription;
     final parserResult = Completer<VideoParserEvent>();
     try {
-      if (_controllerFactory == null &&
-          _webview is VideoGeckoImpl &&
-          GStorage.getSetting(SettingsKeys.proxyEnable)) {
-        await _retireWebview();
-        request.throwIfNotCurrent(_activeRequest);
+      if (_usingGecko && _proxyEnabled) {
+        throw const VideoSourceNotFoundException();
       }
       if (_webview == null) {
         // Probe only on first use. A cancelled request must not create a
         // controller when the process-wide feature result arrives later.
-        final gecko = await Future.any<bool>([
-          _prepareParser(),
+        final prepared = await Future.any<bool>([
+          if (_usingGecko)
+            _prepareGecko()
+          else
+            _prepareFeatures().then((_) => true),
           request.cancelled.then((_) => false),
         ]).timeout(timeout,
             onTimeout: () => throw VideoSourceTimeoutException(timeout));
@@ -219,8 +292,11 @@ class WebViewVideoSourceService implements IVideoSourceService {
         if (pageClock.elapsed >= timeout) {
           throw VideoSourceTimeoutException(timeout);
         }
-        final webview = gecko
-            ? VideoGeckoImpl()
+        if (!prepared || (_usingGecko && _proxyEnabled)) {
+          throw const VideoSourceNotFoundException('GeckoView unavailable');
+        }
+        final webview = _usingGecko
+            ? _geckoFactory()
             : (_controllerFactory ??
                 VideoWebviewControllerFactory.getController)();
         try {
@@ -296,6 +372,9 @@ class WebViewVideoSourceService implements IVideoSourceService {
       trace.event('load', url: episodeUrl);
       final controller = _webview!;
       loadFuture = Future<void>.sync(() {
+        if (_usingGecko && _proxyEnabled) {
+          throw const VideoSourceNotFoundException();
+        }
         if (controller is VideoGeckoImpl && onMirror != null) {
           return controller.loadUrl(episodeUrl, useLegacyParser,
               offset: offset, onMirror: onMirror);
