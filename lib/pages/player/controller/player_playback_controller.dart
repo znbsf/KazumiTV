@@ -21,6 +21,7 @@ import 'package:kazumi/services/network/system_proxy_service.dart';
 import 'package:kazumi/services/player/playback_cache_policy.dart';
 import 'package:kazumi/services/player/playback_history_recorder.dart';
 import 'package:kazumi/services/player/android_video_output.dart';
+import 'package:kazumi/services/player/media_runtime.dart';
 import 'package:kazumi/services/player/player_error_mapper.dart';
 import 'package:kazumi/services/player/player_screenshot_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -406,7 +407,7 @@ abstract class _PlayerPlaybackController with Store {
       return null;
     }
     final candidate = _OwnedPlayer(
-      Player(
+      createMediaPlayer(
         configuration: PlayerConfiguration(
           bufferSize: cachePolicy.bufferSize,
           osc: false,

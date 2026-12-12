@@ -19,7 +19,6 @@ import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/pages/error/storage_error_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:kazumi/utils/device.dart';
-import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/performance/tv_performance_probe.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -38,7 +37,9 @@ void main() async {
       await rootBundle.loadString('assets/licenses/media-kit-native.txt'),
     );
   });
-  MediaKit.ensureInitialized();
+  // On Android the media helper can wait synchronously for JNI registration.
+  // Neither playback nor WebView parsing is required to show the library.
+  if (!Platform.isAndroid) MediaKit.ensureInitialized();
   await TvMode.initialize();
   TvPerformanceProbe.initialize();
   if (TvMode.enabled) {
@@ -61,9 +62,7 @@ void main() async {
     ));
   }
 
-  // Probe in parallel with storage; parser selection still waits for readiness.
-  final webViewReady = WebViewFeatureService.initialize();
-
+  if (TvMode.enabled) debugPrint('KazumiStartup storage');
   try {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
@@ -119,12 +118,12 @@ void main() async {
   if (Platform.isWindows) {
     SystemProxyService.init();
   }
-  await webViewReady;
   unawaited(MeteredNetworkService.refresh());
   ProxyManager.applyProxy();
   if (GStorage.getSetting(SettingsKeys.enableBangumiProxy)) {
     unawaited(BangumiMirrorFeed.instance.refresh());
   }
+  if (TvMode.enabled) debugPrint('KazumiStartup runApp');
   runApp(
     ModularApp(
       module: appModule,
@@ -139,6 +138,7 @@ void main() async {
   );
   if (Platform.isAndroid && TvMode.enabled) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint('KazumiStartup firstFrame');
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(PhoneKeyboard.instance.restore());
       } else {

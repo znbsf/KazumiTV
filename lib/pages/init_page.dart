@@ -18,6 +18,7 @@ import 'package:kazumi/pages/plugin_editor/plugin_update_actions.dart';
 import 'package:kazumi/services/download/background_download_service.dart';
 import 'package:kazumi/services/platform/windows_shortcut.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/update/startup_update_check.dart';
 import 'package:kazumi/services/update/startup_rule_update_check.dart';
 import 'package:kazumi/navigation.dart';
@@ -75,6 +76,7 @@ class _InitPageState extends State<InitPage> {
     if (!mounted) {
       return;
     }
+    if (TvMode.enabled) debugPrint('KazumiStartup ready');
     // First launch: no installed rules yet, hand over to the onboarding flow.
     // OnboardingPage takes care of navigating to the default page and
     // triggering the auto update check afterwards.
@@ -330,6 +332,6 @@ class LoadingWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: Container());
+    return const Scaffold(body: Center(child: Text('正在启动 Kazumi…')));
   }
 }

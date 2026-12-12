@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:kazumi/services/logging/playback_trace.dart';
+import 'package:kazumi/services/platform/webview_feature_service.dart';
 
 import 'package:kazumi/webview/video/video_webview_controller.dart';
 import 'package:kazumi/webview/video/video_parser_url.dart';
@@ -13,16 +14,19 @@ import 'package:kazumi/services/video_source/video_source_service.dart';
 class WebViewVideoSourceService implements IVideoSourceService {
   WebViewVideoSourceService({
     VideoWebviewController Function()? controllerFactory,
+    Future<void> Function() prepareFeatures = WebViewFeatureService.initialize,
     Duration cleanupTimeout = const Duration(seconds: 2),
     Duration nestedPageTimeout = const Duration(seconds: 10),
     PlaybackTraceSink? diagnosticSink,
-  })  : _nestedPageTimeout = nestedPageTimeout,
+  })  : _prepareFeatures = prepareFeatures,
+        _nestedPageTimeout = nestedPageTimeout,
         _cleanupTimeout = cleanupTimeout,
         _diagnosticSink = diagnosticSink,
         _controllerFactory =
             controllerFactory ?? VideoWebviewControllerFactory.getController;
 
   final VideoWebviewController Function() _controllerFactory;
+  final Future<void> Function() _prepareFeatures;
   final Duration _cleanupTimeout;
   final Duration _nestedPageTimeout;
   final PlaybackTraceSink? _diagnosticSink;
@@ -154,13 +158,22 @@ class WebViewVideoSourceService implements IVideoSourceService {
     final parserResult = Completer<VideoParserEvent>();
     try {
       if (_webview == null) {
+        // Probe only on first use. A cancelled request must not create a
+        // controller when the process-wide feature result arrives later.
+        await Future.any<void>([_prepareFeatures(), request.cancelled])
+            .timeout(timeout,
+                onTimeout: () => throw VideoSourceTimeoutException(timeout));
+        request.throwIfNotCurrent(_activeRequest);
+        if (pageClock.elapsed >= timeout) {
+          throw VideoSourceTimeoutException(timeout);
+        }
         final webview = _controllerFactory();
         try {
           await Future.any<void>([
             webview.init(),
             request.cancelled
                 .then<void>((_) => throw const VideoSourceCancelledException()),
-          ]).timeout(timeout,
+          ]).timeout(timeout - pageClock.elapsed,
               onTimeout: () => throw VideoSourceTimeoutException(timeout));
         } catch (_) {
           try {

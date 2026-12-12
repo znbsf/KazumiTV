@@ -18,6 +18,47 @@ const _staleVideo = 'https://example.test/video/stale.m3u8';
 Future<void> _flushAsync() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  for (final cancel in [true, false]) {
+    test('lazy feature probe respects ${cancel ? 'cancellation' : 'timeout'}',
+        () async {
+      final probe = Completer<void>();
+      final started = Completer<void>();
+      var creations = 0;
+      final controller = _FakeWebviewController();
+      controller.onLoad = (_) async => controller.emit(_secondVideo);
+      final service = WebViewVideoSourceService(
+        prepareFeatures: () {
+          if (!started.isCompleted) started.complete();
+          return probe.future;
+        },
+        controllerFactory: () {
+          creations++;
+          return controller;
+        },
+        diagnosticSink: (_) {},
+      );
+      addTearDown(service.dispose);
+      expect(started.isCompleted, isFalse);
+      final result = service.resolve(_firstPage,
+          useLegacyParser: false,
+          timeout: Duration(milliseconds: cancel ? 1000 : 30));
+      final failed = expectLater(
+          result,
+          throwsA(cancel
+              ? isA<VideoSourceCancelledException>()
+              : isA<VideoSourceTimeoutException>()));
+      await started.future;
+      if (cancel) service.cancel();
+      await failed;
+      probe.complete();
+      await _flushAsync();
+      expect(creations, 0);
+      expect((await service.resolve(_secondPage, useLegacyParser: false)).url,
+          _secondVideo);
+      expect(creations, 1);
+    });
+  }
+
   test('stuck timeout diagnostics remain bounded and do not poison retry',
       () async {
     final gate = Completer<void>();

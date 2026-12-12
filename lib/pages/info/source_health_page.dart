@@ -13,6 +13,7 @@ import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/player/android_video_output.dart';
+import 'package:kazumi/services/player/media_runtime.dart';
 import 'package:kazumi/services/source_health/source_health.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/services.dart';
@@ -132,7 +133,7 @@ class _SourceHealthPageState extends State<SourceHealthPage> {
             )
           : null;
       if (child.cancelled || !mounted) throw const HealthCancelled();
-      player = Player(
+      player = createMediaPlayer(
         configuration: const PlayerConfiguration(
           bufferSize: 8 * 1024 * 1024,
           osc: false,
