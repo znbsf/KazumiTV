@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- audio_service looks up these names at runtime. The TV launcher uses
+     a different drawable, so it does not keep the notification icon alive. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_launcher,@drawable/audio_service_*" />

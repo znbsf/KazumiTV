@@ -34,6 +34,13 @@ def main():
     assert "native-code: '" + a.abi + "'" in badging
     assert 'android.intent.category.LEANBACK_LAUNCHER' in manifest
     assert 'android.software.leanback' in manifest
+    # audio_service resolves icons by name. A stripped small icon crashes
+    # NotificationManager when the first playback notification is posted.
+    resources = run(str(a.aapt.resolve()), 'dump', 'resources', str(a.apk))
+    for icon in ('mipmap/ic_launcher', 'drawable/audio_service_pause',
+                 'drawable/audio_service_play_arrow', 'drawable/audio_service_skip_next',
+                 'drawable/audio_service_skip_previous'):
+        assert f':{icon}:' in resources, f'Missing playback notification resource: {icon}'
     assert 'android:debuggable' not in manifest or not re.search(r'android:debuggable.*0xffffffff', manifest)
     certs = re.findall(r'certificate SHA-256 digest: ([0-9a-f]+)', signature)
     assert len(certs) == 1
