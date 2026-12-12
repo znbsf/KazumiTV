@@ -189,9 +189,8 @@ class _InfoPageState extends State<InfoPage>
     _startingPlayback = true;
     try {
       if (TvMode.enabled && !reselectSource) {
-        final histories = inject<IHistoryRepository>().getAllHistories().where(
-              (item) => item.bangumiItem.id == infoController.bangumiItem.id,
-            );
+        final histories = inject<IHistoryRepository>()
+            .recentSubjects(subject: infoController.bangumiItem.id);
         if (histories.isNotEmpty) {
           final cancelToken = RuleCancelToken();
           bool opened = false;

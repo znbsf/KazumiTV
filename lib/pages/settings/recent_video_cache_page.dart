@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
-import 'package:kazumi/modules/bangumi/bangumi_item.dart';
-import 'package:kazumi/modules/download/download_module.dart';
-import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/services/player/recent_video_playback.dart';
 import 'package:kazumi/services/player/recent_video_cache_service.dart';
 
 class RecentVideoCachePage extends StatefulWidget {
@@ -76,51 +74,7 @@ class _RecentVideoCachePageState extends State<RecentVideoCachePage> {
   }
 
   void _play(Map<String, dynamic> entry) {
-    final meta = Map<String, dynamic>.from(entry['metadata'] as Map);
-    final title = meta['title'] as String;
-    final number = meta['episode'] as int;
-    final road = meta['road'] as int;
-    final bangumi = BangumiItem(
-        id: meta['bangumiId'] as int,
-        type: 2,
-        name: title,
-        nameCn: title,
-        summary: '',
-        airDate: '',
-        airWeekday: 0,
-        rank: 0,
-        images: {},
-        tags: [],
-        alias: [],
-        ratingScore: 0,
-        votes: 0,
-        votesCount: [],
-        info: '');
-    context.pushNamed('/video/',
-        arguments: OfflineVideoPlaybackArgs(
-          bangumiItem: bangumi,
-          pluginName: meta['pluginName'] as String,
-          episodeNumber: number,
-          road: road,
-          recentCacheId: entry['id'] as String,
-          downloadedEpisodes: [
-            DownloadEpisode(
-                number,
-                meta['episodeTitle'] as String,
-                road,
-                DownloadStatus.completed,
-                100,
-                entry['total'] as int,
-                entry['saved'] as int,
-                '',
-                '',
-                '',
-                null,
-                '',
-                entry['bytes'] as int,
-                '')
-          ],
-        ));
+    context.pushNamed('/video/', arguments: recentVideoPlayback(entry));
   }
 
   String _size(int bytes) => bytes >= 1024 * 1024 * 1024

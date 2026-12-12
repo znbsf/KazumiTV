@@ -91,6 +91,22 @@ abstract class IHistoryRepository {
   bool getPrivateMode();
 }
 
+extension RecentSubjects on IHistoryRepository {
+  List<History> recentSubjects({int? subject}) {
+    final repository = this;
+    if (repository is HistoryRepository) {
+      return repository.readRecent(subject: subject);
+    }
+    final seen = <int>{};
+    return getAllHistories()
+        .where((h) =>
+            (subject == null || h.bangumiItem.id == subject) &&
+            seen.add(h.bangumiItem.id))
+        .take(2)
+        .toList();
+  }
+}
+
 /// 历史记录数据访问实现类
 ///
 /// 基于Hive实现的历史记录数据访问层
@@ -151,6 +167,24 @@ class HistoryRepository implements IHistoryRepository {
 
   @override
   Stream<void> get changes => _historiesBox.watch();
+
+  /// Keep the two newest distinct shows without sorting the entire library.
+  List<History> readRecent({int? subject}) {
+    History? first;
+    History? second;
+    for (final row in _historiesBox.values) {
+      final id = row.bangumiItem.id;
+      if (subject != null && id != subject) continue;
+      if (first == null || row.lastWatchTime.isAfter(first.lastWatchTime)) {
+        if (first?.bangumiItem.id != id) second = first;
+        first = row;
+      } else if (id != first.bangumiItem.id &&
+          (second == null || row.lastWatchTime.isAfter(second.lastWatchTime))) {
+        second = row;
+      }
+    }
+    return [if (first != null) first, if (second != null) second];
+  }
 
   @override
   List<History> getAllHistories() {

@@ -454,7 +454,9 @@ class BangumiApi {
       SearchDateRange? dateRange,
       SearchIntRange? rankRange,
       SearchDoubleRange? scoreRange,
-      List<int> weekdays = const []}) async {
+      List<int> weekdays = const [],
+      CancelToken? cancelToken,
+      void Function(Object)? onFailure}) async {
     List<BangumiItem> bangumiList = [];
 
     final params = buildBangumiSearchParams(
@@ -473,6 +475,7 @@ class BangumiApi {
             ApiEndpoints.bangumiAPIDomain + ApiEndpoints.bangumiRankSearch,
             [limit, offset]),
         data: params,
+        cancelToken: cancelToken,
       );
       final jsonList = jsonData['data'];
       for (dynamic jsonItem in jsonList) {
@@ -493,21 +496,27 @@ class BangumiApi {
         rawCount: jsonList.length,
       );
     } catch (e) {
+      if (_isCancelled(e, cancelToken)) return null;
+      onFailure?.call(e);
       KazumiLogger().e('Network: unknown search problem', error: e);
       return null;
     }
   }
 
-  static Future<BangumiItem?> getBangumiInfoByID(int id) async {
+  static Future<BangumiItem?> getBangumiInfoByID(int id,
+      {CancelToken? cancelToken, void Function(Object)? onFailure}) async {
     try {
       final jsonData = await _client.get(
         ApiEndpoints.formatUrl(
             ApiEndpoints.bangumiAPINextDomain +
                 ApiEndpoints.bangumiInfoByIDNext,
             [id]),
+        cancelToken: cancelToken,
       );
       return BangumiItem.fromJson(jsonData);
     } catch (e) {
+      if (_isCancelled(e, cancelToken)) return null;
+      onFailure?.call(e);
       KazumiLogger().e('Network: resolve bangumi item failed', error: e);
       return null;
     }

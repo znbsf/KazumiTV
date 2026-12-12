@@ -69,6 +69,23 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       numberHint: '输入首页海报编号后稍候：已看番剧直接续播；按确认查看详情，返回取消。',
       commands: () => _homeNumbersAvailable
           ? {
+              for (final (key, label, index) in const [
+                ('search', '搜索番剧', -1),
+                ('history', '观看历史', 1),
+                ('favorites', '我的收藏', 3),
+              ])
+                key: AppRemoteCommand(
+                    label: label,
+                    invoke: () {
+                      if (!_homeNumbersAvailable) return false;
+                      tvChannelInputController.cancel();
+                      if (index == -1) {
+                        context.pushNamed('/search/');
+                      } else {
+                        _selectDestination(index);
+                      }
+                      return true;
+                    }),
               for (var digit = 0; digit < 10; digit++)
                 'digit$digit': AppRemoteCommand(
                     label: '$digit',

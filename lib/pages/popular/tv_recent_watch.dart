@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kazumi/services/platform/app_remote.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +9,7 @@ import 'package:kazumi/bean/widget/tv_focusable_surface.dart';
 import 'package:kazumi/modules/history/history_module.dart';
 import 'package:kazumi/repositories/history_repository.dart';
 
-/// Read-only links into the existing Dart history. Selection opens details;
-/// source/episode resume remains owned by the existing detail/history flow.
+/// Release OK to resume, or hold it for details.
 class TvRecentWatch extends StatefulWidget {
   const TvRecentWatch({
     super.key,
@@ -17,18 +17,13 @@ class TvRecentWatch extends StatefulWidget {
     required this.onOpen,
     required this.onNavigation,
   });
-  final Future<void> Function(History, FocusNode) onOpen;
+  final Future<void> Function(History, FocusNode, bool) onOpen;
   final VoidCallback onNavigation;
   final List<History> entries;
   @override
   State<TvRecentWatch> createState() => _TvRecentWatchState();
   static List<History> items({IHistoryRepository? repository}) {
-    final seen = <int>{};
-    return (repository ?? HistoryRepository())
-        .getAllHistories()
-        .where((h) => seen.add(h.bangumiItem.id))
-        .take(2)
-        .toList();
+    return (repository ?? HistoryRepository()).recentSubjects();
   }
 }
 
@@ -37,8 +32,48 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
   final _returnUses = <FocusNode, int>{};
   Set<int> _visibleIds = {};
   bool _pruneScheduled = false;
+  Timer? _hold;
+  FocusNode? _pressed;
+
+  void _resetPress() {
+    _hold?.cancel();
+    _pressed = null;
+  }
+
+  KeyEventResult _key(History entry, FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.select &&
+        key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter &&
+        key != LogicalKeyboardKey.gameButtonA) {
+      return _handleNavigation(node, event);
+    }
+    if (event is KeyDownEvent) {
+      _resetPress();
+      if (event is RemoteTapEvent) {
+        // Phone taps have no separate key-up event.
+        unawaited(_open(entry, node));
+      } else if (!event.synthesized) {
+        _pressed = node;
+        _hold = Timer(const Duration(milliseconds: 550), () {
+          _resetPress();
+          if (mounted &&
+              _visibleIds.contains(entry.bangumiItem.id) &&
+              node.hasPrimaryFocus) {
+            unawaited(_open(entry, node, details: true));
+          }
+        });
+      }
+    } else if (event is KeyUpEvent && _pressed == node) {
+      _resetPress();
+      if (!event.synthesized) unawaited(_open(entry, node));
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
+    _resetPress();
     for (final n in _nodes.values) {
       n.dispose();
     }
@@ -46,13 +81,16 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
     super.dispose();
   }
 
-  Future<void> _open(History entry, FocusNode node) async {
+  Future<void> _open(History entry, FocusNode node,
+      {bool details = false}) async {
     tvArtworkController.select(entry.bangumiItem);
     // The home owns route/focus generations for both posters and recent links.
     // Keep the origin alive until that owner has finished its return request.
     _returnUses.update(node, (count) => count + 1, ifAbsent: () => 1);
     try {
-      await widget.onOpen(entry, node);
+      final playable = entry.lastSrc.isNotEmpty ||
+          entry.entryKind == HistoryEntryKind.offline;
+      await widget.onOpen(entry, node, playable && !details);
     } finally {
       final uses = _returnUses[node] ?? 0;
       if (uses <= 1) {
@@ -103,6 +141,16 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
     return KeyEventResult.ignored;
   }
 
+  String _caption(History entry) {
+    final item = entry.bangumiItem;
+    final name = item.nameCn.isEmpty ? item.name : item.nameCn;
+    final progress = entry.progresses[entry.lastWatchEpisode]?.progress;
+    final time = progress == null || progress.inSeconds <= 0
+        ? ''
+        : " · ${progress.inMinutes}:${progress.inSeconds.remainder(60).toString().padLeft(2, '0')}";
+    return '$name · ${entry.lastWatchEpisodeName}$time';
+  }
+
   @override
   Widget build(BuildContext context) {
     final entries = widget.entries;
@@ -123,7 +171,7 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
                   key: ValueKey(entry.bangumiItem.id),
                   focusScale: 1,
                   borderRadius: 8,
-                  onKeyEvent: _handleNavigation,
+                  onKeyEvent: (node, event) => _key(entry, node, event),
                   focusNode: TvDesktopNavigation.registerHomeFocus(
                     _nodes.putIfAbsent(
                       entry.bangumiItem.id,
@@ -134,6 +182,9 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
                     TvHomeFocusIdentity.recent(entry.bangumiItem.id),
                   ),
                   onFocusChange: (focused) {
+                    if (!focused && _pressed == _nodes[entry.bangumiItem.id]) {
+                      _resetPress();
+                    }
                     if (focused) tvArtworkController.select(entry.bangumiItem);
                   },
                   onPressed: () =>
@@ -144,7 +195,7 @@ class _TvRecentWatchState extends State<TvRecentWatch> {
                       vertical: 5,
                     ),
                     child: Text(
-                      '${entry.bangumiItem.nameCn} · ${entry.lastWatchEpisodeName}',
+                      _caption(entry),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13),

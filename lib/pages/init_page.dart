@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/bean/widget/tv_visuals.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -18,7 +20,6 @@ import 'package:kazumi/pages/plugin_editor/plugin_update_actions.dart';
 import 'package:kazumi/services/download/background_download_service.dart';
 import 'package:kazumi/services/platform/windows_shortcut.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
-import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/update/startup_update_check.dart';
 import 'package:kazumi/services/update/startup_rule_update_check.dart';
 import 'package:kazumi/navigation.dart';
@@ -58,6 +59,11 @@ class _InitPageState extends State<InitPage> {
     unawaited(_initializeApp());
   }
 
+  final _clock = Stopwatch()..start();
+  bool _rulesFailed = false;
+  bool _waitingForDownloads = false;
+  late final Future<void> _downloadsReady;
+
   Future<void> _initializeApp() async {
     widget.danmakuShieldSync.start();
     _migrateStorage();
@@ -65,13 +71,31 @@ class _InitPageState extends State<InitPage> {
     unawaited(myController.loadShieldList());
     _webDavInit();
     _bangumiInit();
-    final downloadsReady = _initializeDownloads();
+    _downloadsReady = _initializeDownloads();
 
     await _checkRunningOnX11();
     await _showShortcutDialog();
-    await _pluginInit();
+    await _openLibrary();
+  }
+
+  Future<void> _openLibrary() async {
+    if (!mounted) return;
+    if (_rulesFailed) setState(() => _rulesFailed = false);
+    try {
+      await pluginsController.init();
+    } catch (error, stackTrace) {
+      KazumiLogger().e('Plugin: failed to initialize rules',
+          error: error, stackTrace: stackTrace);
+      // A read failure is not a first launch. Never overwrite existing rules.
+      if (mounted) setState(() => _rulesFailed = true);
+      return;
+    }
+    if (!mounted) return;
+    KazumiLogger().i('Startup: rules ready ${_clock.elapsedMilliseconds}ms');
+    setState(() => _waitingForDownloads = true);
     // Keep the direct download route and old-data migration ready before navigation.
-    await downloadsReady;
+    await _downloadsReady;
+    KazumiLogger().i('Startup: library ready ${_clock.elapsedMilliseconds}ms');
 
     if (!mounted) {
       return;
@@ -309,29 +333,69 @@ class _InitPageState extends State<InitPage> {
     }
   }
 
-  Future<void> _pluginInit() async {
-    try {
-      await pluginsController.init();
-    } catch (error, stackTrace) {
-      KazumiLogger().e(
-        'Plugin: failed to initialize rules',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    return const LoadingWidget();
+    if (_rulesFailed) {
+      return StartupView(message: '播放规则读取失败，原文件已保留', onRetry: _openLibrary);
+    }
+    return StartupView(message: _waitingForDownloads ? '正在恢复下载记录' : '正在读取播放规则');
   }
 }
 
-class LoadingWidget extends StatelessWidget {
-  const LoadingWidget({super.key});
+class StartupView extends StatefulWidget {
+  const StartupView({super.key, required this.message, this.onRetry});
+  final String message;
+  final VoidCallback? onRetry;
+  @override
+  State<StartupView> createState() => _StartupViewState();
+}
+
+class _StartupViewState extends State<StartupView> {
+  late final Timer _timer;
+  bool _slow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(seconds: 10), () {
+      if (widget.onRetry != null) return;
+      setState(() => _slow = true);
+      KazumiLogger().w('Startup: still waiting, ${widget.message}');
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(body: Center(child: Text('正在启动 Kazumi…')));
+    final theme = Theme.of(context);
+    return Scaffold(
+        body: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(TvMode.enabled ? 'KazumiTV' : 'Kazumi',
+          style: theme.textTheme.headlineMedium
+              ?.copyWith(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 20),
+      if (widget.onRetry == null)
+        const SizedBox(width: 180, child: LinearProgressIndicator()),
+      const SizedBox(height: 12),
+      Text(widget.message),
+      if (widget.onRetry != null)
+        FilledButton(
+            autofocus: true,
+            onPressed: widget.onRetry,
+            child: const Text('重试')),
+      if (_slow && widget.onRetry == null && TvMode.enabled) ...[
+        const Text('启动时间较长，可继续等待或退出后重新打开'),
+        TextButton(
+            autofocus: true,
+            onPressed: () => SystemNavigator.pop(),
+            child: const Text('退出')),
+      ],
+    ])));
   }
 }

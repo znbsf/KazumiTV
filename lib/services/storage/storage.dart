@@ -159,15 +159,31 @@ class GStorage {
     Hive.registerAdapters();
 
     // Open without destructive automatic recovery.
-    favorites = await _openBoxSafe<BangumiItem>('favorites');
-    collectibles = await _openBoxSafe<CollectedBangumi>('collectibles');
-    histories = await _openBoxSafe<History>('histories');
-    _setting = await _openBoxSafe<dynamic>('setting');
-    collectChanges =
-        await _openBoxSafe<CollectedBangumiChange>('collectchanges');
-    shieldList = await _openBoxSafe<String>('shieldList');
-    searchHistory = await _openBoxSafe<SearchHistory>('searchHistory');
-    downloads = await _openBoxSafe<DownloadRecord>('downloads');
+    // Overlap independent opens in pairs, bounding concurrent file decoding.
+    final settingsBoxes = await (
+      _openBoxSafe<dynamic>('setting'),
+      _openBoxSafe<BangumiItem>('favorites'),
+    ).wait;
+    _setting = settingsBoxes.$1;
+    favorites = settingsBoxes.$2;
+    final collectionBoxes = await (
+      _openBoxSafe<CollectedBangumi>('collectibles'),
+      _openBoxSafe<String>('shieldList'),
+    ).wait;
+    collectibles = collectionBoxes.$1;
+    shieldList = collectionBoxes.$2;
+    final historyBoxes = await (
+      _openBoxSafe<History>('histories'),
+      _openBoxSafe<SearchHistory>('searchHistory'),
+    ).wait;
+    histories = historyBoxes.$1;
+    searchHistory = historyBoxes.$2;
+    final downloadBoxes = await (
+      _openBoxSafe<DownloadRecord>('downloads'),
+      _openBoxSafe<CollectedBangumiChange>('collectchanges'),
+    ).wait;
+    downloads = downloadBoxes.$1;
+    collectChanges = downloadBoxes.$2;
   }
 
   static Future<Box<T>> _openBoxSafe<T>(String boxName) async {

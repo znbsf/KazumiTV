@@ -78,6 +78,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _controller.cancelSearch();
     _resultReturnEpoch++;
     for (final node in _resultFocusNodes.values) {
       node.dispose();
@@ -113,7 +114,11 @@ class _SearchPageState extends State<SearchPage> {
       _submit(SearchParser.fromFilterState(filters));
 
   void _loadMoreOnScroll() {
-    if (!_scroll.hasClients || _scroll.position.extentAfter > 360) return;
+    if (_controller.isTimeOut ||
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter > 360) {
+      return;
+    }
     _loadMore();
   }
 
@@ -150,6 +155,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _clearSearch() {
+    _controller.cancelSearch();
     _resultReturnEpoch++;
     _inputFocus.unfocus();
     _writeInput('');
@@ -388,8 +394,9 @@ class _SearchPageState extends State<SearchPage> {
           icon: allItems.isEmpty
               ? Icons.search_off_rounded
               : Icons.filter_alt_off_rounded,
-          title:
-              allItems.isEmpty ? (failed ? '搜索请求失败' : '没有找到番剧') : '这些番剧被筛选隐藏了',
+          title: allItems.isEmpty
+              ? (failed ? _controller.failureMessage : '没有找到番剧')
+              : '这些番剧被筛选隐藏了',
           actions: [
             StateActionButton.tonal(
                 onPressed: allItems.isEmpty

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/app_module.dart';
+import 'package:kazumi/pages/init_page.dart';
+import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/app_widget.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/settings/theme_provider.dart';
@@ -26,6 +28,7 @@ import 'package:kazumi/navigation.dart';
 import 'package:kazumi/services/phone_keyboard.dart';
 
 void main() async {
+  final startup = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
@@ -62,7 +65,14 @@ void main() async {
     ));
   }
 
-  if (TvMode.enabled) debugPrint('KazumiStartup storage');
+  if (TvMode.enabled) {
+    debugPrint('KazumiStartup storage');
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: const StartupView(message: '正在打开本地资料库'),
+    ));
+  }
   try {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
@@ -123,7 +133,10 @@ void main() async {
   if (GStorage.getSetting(SettingsKeys.enableBangumiProxy)) {
     unawaited(BangumiMirrorFeed.instance.refresh());
   }
-  if (TvMode.enabled) debugPrint('KazumiStartup runApp');
+  if (TvMode.enabled) {
+    debugPrint('KazumiStartup runApp');
+    KazumiLogger().i('Startup: storage ready ${startup.elapsedMilliseconds}ms');
+  }
   runApp(
     ModularApp(
       module: appModule,
