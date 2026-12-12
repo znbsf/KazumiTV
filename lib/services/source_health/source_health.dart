@@ -143,8 +143,8 @@ class HealthRun {
 
   Future<T> wait<T>(Future<T> future, Duration timeout) async {
     final deadline = Completer<T>();
-    final timer = Timer(timeout,
-        () => deadline.completeError(TimeoutException('health budget')));
+    final timer =
+        Timer(timeout, () => deadline.completeError(_HealthDeadline()));
     try {
       return await Future.any<T>([
         future,
@@ -155,6 +155,10 @@ class HealthRun {
       timer.cancel();
     }
   }
+}
+
+class _HealthDeadline extends TimeoutException {
+  _HealthDeadline() : super('health budget');
 }
 
 class HealthCancelled implements Exception {
@@ -230,6 +234,7 @@ class SourceHealthService {
       var reason = 'request_failed';
       final remaining = total - watch.elapsed;
       final timeout = remaining < perRule ? remaining : perRule;
+      var exhausted = false;
       try {
         await child.wait(() async {
           final candidate = await inspect(plugin, keyword, names, child);
@@ -260,7 +265,10 @@ class SourceHealthService {
       } on HealthPlaybackFailure catch (error) {
         stage = HealthStage.error;
         reason = error.reason;
-      } on TimeoutException {
+      } on TimeoutException catch (error) {
+        // Timer granularity may leave a fraction of a millisecond on the
+        // stopwatch. Never start a new rule after the overall timer fired.
+        exhausted = error is _HealthDeadline && timeout == remaining;
         stage = HealthStage.timeout;
         reason = 'time_budget_exhausted';
       } on ChapterErrorException {
@@ -288,7 +296,9 @@ class SourceHealthService {
         i + 1,
         selected.length,
       );
-      if (stopOnFirstFrame && stage == HealthStage.firstFrame) break;
+      if (exhausted || (stopOnFirstFrame && stage == HealthStage.firstFrame)) {
+        break;
+      }
     }
   }
 

@@ -288,20 +288,39 @@ void main() {
       expect(b.calls, 0);
     },
   );
+  test('an early source timeout does not exhaust the overall timer', () async {
+    final a = FakeRule('a')
+      ..search = () async => throw TimeoutException('network');
+    final b = FakeRule('b');
+    final results = <HealthRecord>[];
+    await probe(
+      SourceHealthService(
+          perRule: const Duration(seconds: 3),
+          total: const Duration(seconds: 2)),
+      [a, b],
+      HealthRun(),
+      results,
+    );
+    expect(results.map((r) => r.stage),
+        [HealthStage.timeout, HealthStage.chapters]);
+    expect(b.calls, 1);
+  });
   test('per-rule timeout cancels request and respects total budget', () async {
     final a = FakeRule('a')
       ..search = () => Completer<PluginSearchResponse>().future;
+    final b = FakeRule('b');
     final results = <HealthRecord>[];
     await probe(
       SourceHealthService(
         perRule: const Duration(milliseconds: 5),
         total: const Duration(milliseconds: 5),
       ),
-      [a, FakeRule('b')],
+      [a, b],
       HealthRun(),
       results,
     );
     expect(results.single.stage, HealthStage.timeout);
+    expect(b.calls, 0);
   });
   test(
     'first-frame candidate stops and cleanup finishes before next rule',
