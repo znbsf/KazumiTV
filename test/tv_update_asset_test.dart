@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/services/update/tv_update_asset.dart';
+import 'package:kazumi/utils/crypto.dart';
 
 Map<String, dynamic> release({List<Map<String, dynamic>>? assets}) => {
       'tag_name': 'v0.4.5',
@@ -23,6 +27,21 @@ Map<String, dynamic> apk(String abi, {bool gecko = false}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('update SHA-256 covers every chunk, a short tail and missing files',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('tv-apk-');
+    addTearDown(() => dir.delete(recursive: true));
+    final apkFile = File('${dir.path}/update.apk');
+    final data = List<int>.generate(3 * 65536 + 7, (i) => i % 251);
+    await apkFile.writeAsBytes(data);
+    expect(await calculateFileHash(apkFile), sha256.convert(data).toString());
+    await apkFile.writeAsBytes([1], mode: FileMode.append);
+    expect(await calculateFileHash(apkFile),
+        isNot(sha256.convert(data).toString()));
+    await apkFile.delete();
+    await expectLater(
+        calculateFileHash(apkFile), throwsA(isA<FileSystemException>()));
+  });
   for (final gecko in [false, true]) {
     test('selects only the installed edition across ABIs (gecko=$gecko)', () {
       const abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
