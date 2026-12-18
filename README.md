@@ -3,13 +3,15 @@
 为 Android TV 和遥控器设计的动画浏览与播放应用。
 基于 **[Predidit/Kazumi](https://github.com/Predidit/Kazumi)**：延续上游的 Flutter/Dart 业务、规则与 media-kit 播放能力，结合本仓库原生 TV 版本的布局和交互工作，形成当前 Flutter TV 融合版。**本项目是独立衍生项目，不是上游官方 TV 版本。**
 
-[下载 0.4.9 正式版](https://github.com/znbsf/KazumiTV/releases/tag/v0.4.9) · [版本记录](CHANGELOG.md) · [构建说明](docs/TV_BUILD_AND_RELEASE.md)
+[下载 0.4.10 正式版](#下载与安装) · [完整发布页](https://github.com/znbsf/KazumiTV/releases/tag/v0.4.10) · [版本记录](CHANGELOG.md) · [构建说明](docs/TV_BUILD_AND_RELEASE.md)
 
 维护入口：[当前项目状态](docs/PROJECT-STATUS.md) · [开发经验](docs/ENGINEERING-LESSONS.md)
 
 ## 可以做什么
 
-0.4.9 更新了 Bangumi 搜索镜像。电视连不上 GitHub 时，应用会继续使用最近一次有效配置或内置地址。
+0.4.10 改进了部分 Sony 电视的启动过程、规则兼容性和缓存续播。首页最近观看可短按续播、长按查看详情，手机遥控新增搜索、历史和收藏入口。
+
+如果电视自带的 WebView 较旧，多个来源都卡在解析阶段，可试用 **GeckoView 增强版**。默认先用系统 WebView，失败时换内核重试。解析时会提示当前内核，换内核成功后按站点记住 24 小时。可在 **设置 → 播放设置 → 优先使用 GeckoView 解析** 调整顺序。开启应用代理时只使用系统 WebView。内核切换不能解决片源下线、网络缓冲或解码问题。
 
 0.4.8 的缓存播放和失败恢复改进：
 
@@ -116,15 +118,15 @@
 
 ## 下载与安装
 
-当前正式版：**0.4.7**。需要 **Android 7.0/API 24 或更新版本**，按系统 ABI 选择 APK。
+**0.4.10 正式版**提供两种安装包。标准版使用系统 WebView，增强版额外包含 GeckoView。按电视运行的 Android 系统架构选一个 APK 即可。部分 64 位芯片的电视运行 32 位系统，请选 ARMv7。
 
-0.4.7 更新电视右侧面板、选源选集及讨论阅读，新增独立弹幕缓存、可选近期视频缓存和手机日志导出。完整范围和验收边界见 [0.4.7 发布说明](docs/RELEASE-0.4.7.md)。
+| 系统架构 | 标准版 · Android 7.0 及以上 | GeckoView 增强版 · Android 8.0 及以上 |
+|---|---|---|
+| 32 位 ARM | [ARMv7](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-armeabi-v7a.apk) | [ARMv7 增强版](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-gecko-armeabi-v7a.apk) |
+| 64 位 ARM | [ARM64](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-arm64-v8a.apk) | [ARM64 增强版](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-gecko-arm64-v8a.apk) |
+| x86_64 / 模拟器 | [x86_64](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-x86_64.apk) | [x86_64 增强版](https://github.com/znbsf/KazumiTV/releases/download/v0.4.10/KazumiTV-0.4.10-gecko-x86_64.apk) |
 
-| 安装包 | 适用系统 |
-|---|---|
-| [ARMv7](https://github.com/znbsf/KazumiTV/releases/download/v0.4.7/KazumiTV-0.4.7-armeabi-v7a.apk) | 32 位 ARM Android |
-| [ARM64](https://github.com/znbsf/KazumiTV/releases/download/v0.4.7/KazumiTV-0.4.7-arm64-v8a.apk) | 64 位 ARM Android |
-| [x86_64](https://github.com/znbsf/KazumiTV/releases/download/v0.4.7/KazumiTV-0.4.7-x86_64.apk) | x86_64 Android / 模拟器 |
+**如何升级**　0.4.9 正式版通过应用内更新升级到标准版。要换用增强版，请手动覆盖安装同架构的增强版，无需卸载。两个版本使用相同包名和签名，后续检查更新会保留当前版本类型。启动时自动检查可在 **设置 → 更新设置** 开关，也可在 **设置 → 关于** 手动检查。下载和系统安装都需要确认。RC 用户请手动覆盖安装正式版。
 
 1. 下载并侧载 APK，在启动器打开 **KazumiTV**。
 2. 首次启动按引导准备规则与播放来源，再从作品详情选择来源和剧集。
