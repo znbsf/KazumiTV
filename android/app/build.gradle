@@ -66,6 +66,7 @@ android {
     }
 
     defaultConfig {
+        buildConfigField "boolean", "BUNDLED_GECKO", withGecko.toString()
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId "com.predidit.kazumi"
         // You can update the following values to match your application needs.

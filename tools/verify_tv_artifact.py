@@ -18,6 +18,7 @@ def main():
     p.add_argument('--version-name', required=True)
     p.add_argument('--source-sha', required=True)
     p.add_argument('--certificate-sha256')
+    p.add_argument('--gecko', action='store_true', help='Require the enhanced TV edition')
     p.add_argument('--output', type=Path, required=True)
     a = p.parse_args()
     a.apk = a.apk.resolve()
@@ -32,6 +33,8 @@ def main():
     expected_code = a.build_number * 10 + {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86_64': 4}[a.abi]
     assert int(package.group(2)) == expected_code and package.group(3) == a.version_name
     assert "native-code: '" + a.abi + "'" in badging
+    min_sdk = 26 if a.gecko else 24
+    assert f"sdkVersion:'{min_sdk}'" in badging, 'Unexpected Android minimum'
     assert 'android.intent.category.LEANBACK_LAUNCHER' in manifest
     assert 'android.software.leanback' in manifest
     # audio_service resolves icons by name. A stripped small icon crashes
@@ -47,6 +50,10 @@ def main():
     if a.certificate_sha256:
         assert certs[0] == a.certificate_sha256.lower().replace(':', ''), 'Unexpected signing certificate'
     with zipfile.ZipFile(a.apk) as z:
+        for marker in (f'lib/{a.abi}/libxul.so', 'assets/omni.ja',
+                       'assets/kazumi-parser/manifest.json', 'assets/kazumi-parser/media.js',
+                       'assets/kazumi-parser/manifest-response.js'):
+            assert (marker in z.namelist()) == a.gecko, f'Wrong TV edition: {marker}'
         app = z.read('lib/' + a.abi + '/libapp.so')
         assert b'KAZUMI_TV_PERF' not in app, 'Diagnostic probe marker present'
         for marker in (b'RECOVERY_QA ', b'FEATURE_QA ', b'LIFECYCLE_QA ',
@@ -56,6 +63,7 @@ def main():
     receipt = dict(source_sha=a.source_sha, apk=a.apk.name, sha256=hashlib.sha256(a.apk.read_bytes()).hexdigest(),
                    bytes=a.apk.stat().st_size, application_id=a.application_id, version_code=expected_code,
                    version_name=a.version_name, abi=a.abi, certificate_sha256=certs[0],
+                   edition='gecko' if a.gecko else 'standard', min_sdk=min_sdk,
                    libmpv_sha256=hashlib.sha256(mpv).hexdigest(), probe_marker_absent=True,
                    qa_entry_markers_absent=True, installed=False, published=False)
     a.output.parent.mkdir(parents=True, exist_ok=True)

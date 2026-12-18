@@ -25,6 +25,10 @@ git diff --exit-code -- pubspec.lock
 
 ## 正式产物
 
+从 0.4.10 起，同一源码和正式签名各构建三种 ABI。标准版最低 API 24，文件名为 `KazumiTV-<版本>-<ABI>.apk`。增强版增加 `-PkazumiTvGecko=true`，最低 API 26，文件名为 `KazumiTV-<版本>-gecko-<ABI>.apk`。增强版使用 Gradle 9.6.1、Android SDK 37.2、Build Tools 37.0.0 和 JDK 21，保留标准版原有 wrapper。手动调用 Gradle 时也须传入 Flutter 构建版本和正式应用配置。两版版本名与基础号一致，下一版同时递增。
+
+两个版本用同一个正式发布页。更新器按构建时内核与设备 ABI 查找精确文件名，缺包时停止，安装前复核签名、版本、架构和内核。不要把独立测试包混入附件。增强版运行 `tools/verify_tv_artifact.py` 时追加 `--gecko`，六个 APK 均检查最低系统与内核资源，增强版许可包附 `native-history/LICENSES/MPL-2.0.txt`。
+
 使用TV flavor、`kazumiTv=true`、正式applicationId、probe关闭，版本/构建号按当前目标明确传入；Android ABI拆包号为基础号×10加1/2/4。通过正常受控方式传入合法应用配置，不公开原始JSON或secret。
 
 复用长期签名流程与证书，不生成替代证书、不打印凭据。`tools/verify_tv_artifact.py`逐ABI校验appId、版本、source SHA、证书、TV入口、probe和libmpv；再核对zipalign。源码包与真实构建快照关联，附许可证/NOTICE、验证JSON和SHA256SUMS。

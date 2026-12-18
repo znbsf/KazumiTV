@@ -32,6 +32,7 @@ class TvUpdateBridge(private val activity: Activity, messenger: BinaryMessenger)
                         val installed = installed()
                         result.success(mapOf("package" to installed.packageName,
                             "certificate" to certificate(installed),
+                            "gecko" to BuildConfig.BUNDLED_GECKO,
                             "debuggable" to ((installed.applicationInfo!!.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0),
                             "abis" to Build.SUPPORTED_ABIS.toList()))
                     }
@@ -131,6 +132,11 @@ class TvUpdateBridge(private val activity: Activity, messenger: BinaryMessenger)
                 .filter { it.startsWith("lib/") && it.endsWith(".so") }
                 .map { it.split('/')[1] }.toSet()
             require(nativeAbis == setOf(abi) && zip.getEntry("lib/$abi/libflutter.so") != null) { "安装包架构不匹配" }
+            // Check the signed payload, independently of its release filename.
+            val markers = listOf("lib/$abi/libxul.so", "assets/omni.ja", "assets/kazumi-parser/manifest.json")
+            require(markers.all { (zip.getEntry(it) != null) == BuildConfig.BUNDLED_GECKO }) {
+                "安装包与当前解析内核版本不匹配"
+            }
         }
         return file
     }
