@@ -4,6 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/navigation.dart';
 
+/// A single app-local tap. Unlike hardware keys it has no key-up event.
+class RemoteTapEvent extends KeyDownEvent {
+  const RemoteTapEvent({required super.physicalKey, required super.logicalKey})
+      : super(timeStamp: Duration.zero);
+}
+
 /// A short app command, never an Android/system key injection.
 class AppRemoteCommand {
   const AppRemoteCommand({required this.label, required this.invoke});
@@ -181,8 +187,7 @@ class AppRemote {
     if (node == null || context == null || !context.mounted) return false;
     final key = _keys[id];
     if (key == null) return false;
-    final event = KeyDownEvent(
-        physicalKey: key.$3, logicalKey: key.$2, timeStamp: Duration.zero);
+    final event = RemoteTapEvent(physicalKey: key.$3, logicalKey: key.$2);
     // Give real component handlers first refusal (sliders, episode panels,
     // recovery overlays). No HardwareKeyboard/platform global state is changed.
     for (final owner in [node, ...node.ancestors]) {

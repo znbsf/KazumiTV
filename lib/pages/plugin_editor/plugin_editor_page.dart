@@ -11,7 +11,6 @@ import 'package:kazumi/plugins/anti_crawler_config.dart';
 import 'package:kazumi/plugins/api_rule_config.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
-import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/services/plugin/api_rule_engine.dart';
 
 abstract final class _RuleEditorText {
@@ -989,8 +988,11 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
     final searchConfig = _buildSearchApiConfig();
     final chapterConfig = _buildChapterApiConfig();
     return Plugin(
-      api: searchMode == RuleMode.api || chapterMode == RuleMode.api
-          ? ApiEndpoints.apiLevel.toString()
+      // API 10 adds response playback, not a new editor field. Preserve
+      // compatibility when editing API 9 templates and keep explicit 10s.
+      api: (searchMode == RuleMode.api || chapterMode == RuleMode.api) &&
+              (int.tryParse(_api) ?? 0) < 9
+          ? '9'
           : _api,
       type: _type,
       name: nameController.text,

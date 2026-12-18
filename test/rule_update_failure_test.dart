@@ -57,6 +57,45 @@ void main() {
   });
   tearDown(() => TvMode.setEnabledForTesting(false));
 
+  test('migration keeps originals on malformed input and on write failure',
+      () async {
+    final dir = await Directory('${directory.path}/plugins').create();
+    final good = File('${dir.path}/one.json');
+    final bad = File('${dir.path}/two.json');
+    final target = File('${dir.path}/v2/plugins.json');
+    await good.writeAsString(jsonEncode(_rule('one').toJson()));
+    await bad.writeAsString('{');
+    final controller = PluginsController();
+    await expectLater(controller.init(), throwsFormatException);
+    expect(controller.pluginList, isEmpty);
+    expect(await good.exists(), isTrue);
+    expect(await target.exists(), isFalse);
+    await bad.writeAsString(jsonEncode(_rule('two').toJson()));
+    final failed = PluginsController(
+        pluginJsonWriter: (_) async => throw StateError('disk full'));
+    await expectLater(failed.init(), throwsStateError);
+    expect(await good.exists(), isTrue);
+    expect(await bad.exists(), isTrue);
+    expect(failed.pluginList, isEmpty);
+    await controller.init();
+    expect(await good.exists(), isFalse);
+    expect(await bad.exists(), isFalse);
+    expect(await target.exists(), isTrue);
+    final before = await target.readAsString();
+    final obstruction = await Directory('${target.path}.tmp').create();
+    await expectLater(controller.setPluginEnabled('one', false),
+        throwsA(isA<FileSystemException>()));
+    expect(await target.readAsString(), before);
+    expect(controller.isPluginEnabled('one'), isTrue);
+    await obstruction.delete();
+    await controller.setPluginEnabled('one', false);
+    final reloaded = PluginsController();
+    await reloaded.init();
+    expect(reloaded.pluginList.map((p) => p.name),
+        unorderedEquals(['one', 'two']));
+    expect(reloaded.isPluginEnabled('one'), isFalse);
+  });
+
   test('old rules default to enabled and paused rules survive reload', () {
     final json = _rule('legacy').toJson()..remove('enabled');
     expect(Plugin.fromJson(json).enabled, isTrue);

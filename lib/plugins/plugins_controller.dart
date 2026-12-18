@@ -153,41 +153,31 @@ abstract class _PluginsController with Store {
   Future<void> _loadAllPlugins() async {
     pluginList.clear();
     KazumiLogger().i('Plugins Directory: ${newPluginDirectory!.path}');
-    if (await newPluginDirectory!.exists()) {
-      final pluginsFile = File('${newPluginDirectory!.path}/$pluginsFileName');
-      if (await pluginsFile.exists()) {
-        final jsonString = await pluginsFile.readAsString();
-        pluginList.addAll(_getPluginListFromJson(jsonString));
-        KazumiLogger().i('Plugin: Current Plugin number: ${pluginList.length}');
-      } else {
-        // No plugins.json
-        var jsonFiles = await _getPluginFiles();
-        for (var filePath in jsonFiles) {
-          final file = File(filePath);
-          final jsonString = await file.readAsString();
-          final data = jsonDecode(jsonString);
-          final plugin = Plugin.fromJson(data);
-          pluginList.add(plugin);
-          await file.delete(recursive: true);
-        }
-        await _savePlugins();
-      }
-    } else {
-      KazumiLogger().w('Plugin: plugin directory does not exist');
+    final pluginsFile = File('${newPluginDirectory!.path}/$pluginsFileName');
+    if (await pluginsFile.exists()) {
+      pluginList
+          .addAll(_getPluginListFromJson(await pluginsFile.readAsString()));
+      return;
     }
-  }
-
-  // Retrieves a list of JSON plugin file paths from the plugin directory
-  Future<List<String>> _getPluginFiles() async {
-    if (await oldPluginDirectory!.exists()) {
-      final jsonFiles = oldPluginDirectory!
-          .listSync()
-          .where((file) => file.path.endsWith('.json') && file is File)
-          .map((file) => file.path)
-          .toList();
-      return jsonFiles;
-    } else {
-      return [];
+    // Parse everything before committing. On error keep the entire old set.
+    final originals = await oldPluginDirectory!
+        .list(followLinks: false)
+        .where((file) => file is File && file.path.endsWith('.json'))
+        .toList();
+    final migrated = <Plugin>[];
+    for (final file in originals.cast<File>()) {
+      migrated.add(Plugin.fromJson(jsonDecode(await file.readAsString())));
+    }
+    await _writePluginsJson(
+        jsonEncode(migrated.map((p) => p.toJson()).toList()));
+    pluginList.addAll(migrated);
+    for (final file in originals) {
+      try {
+        await file.delete();
+      } on FileSystemException catch (error) {
+        KazumiLogger()
+            .w('Plugin: retained legacy rule after migration', error: error);
+      }
     }
   }
 
@@ -198,12 +188,16 @@ abstract class _PluginsController with Store {
     final jsonFiles = assets.where((String asset) =>
         asset.startsWith('assets/plugins/') && asset.endsWith('.json'));
 
+    final bundled = <Plugin>[];
     for (var filePath in jsonFiles) {
       final jsonString = await rootBundle.loadString(filePath);
       final plugin = Plugin.fromJson(jsonDecode(jsonString));
-      pluginList.add(plugin);
+      bundled.add(plugin);
     }
-    await _savePlugins();
+    await _mutateAndPersist(
+      () => pluginList.addAll(bundled),
+      errorMessage: 'Plugin: failed to persist bundled rules',
+    );
     KazumiLogger().i(
         'Plugin: ${jsonFiles.length} plugin files copied to ${newPluginDirectory!.path}');
   }
@@ -341,7 +335,19 @@ abstract class _PluginsController with Store {
       await writer(jsonData);
     } else {
       final pluginsFile = File('${newPluginDirectory!.path}/$pluginsFileName');
-      await pluginsFile.writeAsString(jsonData);
+      // Same directory, so replacement on Android is a single rename.
+      final temp = File('${pluginsFile.path}.tmp');
+      try {
+        await temp.writeAsString(jsonData, flush: true);
+        final stored = await temp.readAsString();
+        if (stored != jsonData) {
+          throw const FormatException('Incomplete rule file');
+        }
+        _getPluginListFromJson(stored);
+        await temp.rename(pluginsFile.path);
+      } finally {
+        if (await temp.exists()) await temp.delete();
+      }
       KazumiLogger().i('Plugin: updated plugin file $pluginsFileName');
     }
   }

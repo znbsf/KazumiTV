@@ -59,6 +59,11 @@ const List<_TvRemoteGroup> _tvRemoteGroups = [
     Icons.home_rounded,
     [
       _TvRemoteMapping(
+        Icons.play_circle_outline,
+        '最近观看',
+        '短按确认继续播放，长按确认查看详情。没有可用记录时打开详情。',
+      ),
+      _TvRemoteMapping(
         Icons.pin_rounded,
         '数字键 0–9',
         '按首页编号定位番剧；停顿 1.8 秒后进入，确认键可立即进入',

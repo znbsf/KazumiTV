@@ -84,9 +84,10 @@ int? matchingEpisodeIdentity(
   bool acrossSources = false,
 }) {
   if (!acrossSources && current.pageUrl.isNotEmpty) {
+    final currentKey = episodeUrlKey(current.pageUrl);
     int? exact;
     for (var index = 0; index < candidates.length; index++) {
-      if (candidates[index].pageUrl != current.pageUrl) continue;
+      if (episodeUrlKey(candidates[index].pageUrl) != currentKey) continue;
       if (exact != null) return null;
       exact = index;
     }

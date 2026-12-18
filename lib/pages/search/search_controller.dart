@@ -1,5 +1,7 @@
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:kazumi/request/core/network_exception.dart';
 
 import 'package:mobx/mobx.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
@@ -30,6 +32,37 @@ abstract class _SearchPageController with Store {
 
   int _searchOffset = 0;
   int _searchGeneration = 0;
+  CancelToken? _request;
+  String failureMessage = '搜索请求失败';
+  // Keep one successful first page in this route only. Never cache failures.
+  ({String query, DateTime at, BangumiSearchPage page})? _lastPage;
+
+  void cancelSearch() {
+    _searchGeneration++;
+    _request?.cancel('Search closed');
+    _request = null;
+    _lastPage = null;
+    runInAction(() => isLoading = false);
+  }
+
+  void _describeFailure(Object error) {
+    failureMessage = switch (error) {
+      NetworkException(
+        type: NetworkExceptionType.connectionTimeout ||
+            NetworkExceptionType.receiveTimeout ||
+            NetworkExceptionType.sendTimeout
+      ) =>
+        '搜索超时，请重试',
+      NetworkException(type: NetworkExceptionType.connectionError) =>
+        '无法连接搜索服务，请检查网络',
+      NetworkException(
+        type:
+            NetworkExceptionType.badResponse || NetworkExceptionType.parseError
+      ) =>
+        '搜索服务暂不可用',
+      _ => '搜索请求失败',
+    };
+  }
 
   bool hasMoreSearchResults = true;
 
@@ -71,13 +104,22 @@ abstract class _SearchPageController with Store {
   Future<void> searchBangumi(String input, {String type = 'add'}) async {
     if (type == 'add' && (isLoading || !hasMoreSearchResults)) return;
     final generation = type == 'add' ? _searchGeneration : ++_searchGeneration;
+    _request?.cancel('Search replaced');
+    final token = _request = CancelToken();
+    final private = _collectRepository.getPrivateMode();
+    if (private) _lastPage = null;
+    void onFailure(Object error) {
+      if (generation == _searchGeneration) _describeFailure(error);
+    }
+
+    failureMessage = '搜索请求失败';
     isLoading = true;
     isTimeOut = false;
     if (type != 'add') {
       bangumiList.clear();
       _searchOffset = 0;
       hasMoreSearchResults = true;
-      if (!_collectRepository.getPrivateMode() && input.trim().isNotEmpty) {
+      if (!private && input.trim().isNotEmpty) {
         await _searchHistoryRepository.deleteDuplicates(input);
         if (_searchHistoryRepository.isHistoryFull(10)) {
           await _searchHistoryRepository.deleteOldest();
@@ -90,7 +132,8 @@ abstract class _SearchPageController with Store {
     final filterState = SearchParser(input).toFilterState();
     final id = int.tryParse(filterState.id);
     if (id != null) {
-      final item = await BangumiApi.getBangumiInfoByID(id);
+      final item = await BangumiApi.getBangumiInfoByID(id,
+          cancelToken: token, onFailure: onFailure);
       if (generation != _searchGeneration) return;
       if (item != null) {
         bangumiList.add(item);
@@ -102,20 +145,33 @@ abstract class _SearchPageController with Store {
     }
     var pagesFetched = 0;
     do {
-      final page = await BangumiApi.bangumiSearch(filterState.keyword,
-          tags: filterState.tags,
-          limit: _searchPageSize,
-          offset: _searchOffset,
-          sort: filterState.sort,
-          dateRange: filterState.effectiveDateRange,
-          rankRange: filterState.rankRange,
-          scoreRange: filterState.scoreRange,
-          weekdays: filterState.weekdays);
+      final cached = _lastPage;
+      final reuse = type != 'add' &&
+          _searchOffset == 0 &&
+          cached != null &&
+          cached.query == input &&
+          DateTime.now().difference(cached.at) < const Duration(seconds: 30);
+      final page = reuse
+          ? cached.page
+          : await BangumiApi.bangumiSearch(filterState.keyword,
+              cancelToken: token,
+              onFailure: onFailure,
+              tags: filterState.tags,
+              limit: _searchPageSize,
+              offset: _searchOffset,
+              sort: filterState.sort,
+              dateRange: filterState.effectiveDateRange,
+              rankRange: filterState.rankRange,
+              scoreRange: filterState.scoreRange,
+              weekdays: filterState.weekdays);
       // Discard stale responses before mutating the current search.
       if (generation != _searchGeneration) return;
       if (page == null) {
         if (TvMode.enabled) isTimeOut = true;
         break;
+      }
+      if (!reuse && !private && _searchOffset == 0 && page.items.isNotEmpty) {
+        _lastPage = (query: input, at: DateTime.now(), page: page);
       }
       pagesFetched++;
       _searchOffset += page.rawCount;
@@ -130,7 +186,8 @@ abstract class _SearchPageController with Store {
     } while (hasMoreSearchResults && pagesFetched < _maxPagesPerSearch);
     isLoading = false;
     if (!TvMode.enabled) {
-      isTimeOut = bangumiList.isEmpty && (pagesFetched == 0 || !hasMoreSearchResults);
+      isTimeOut =
+          bangumiList.isEmpty && (pagesFetched == 0 || !hasMoreSearchResults);
     }
   }
 

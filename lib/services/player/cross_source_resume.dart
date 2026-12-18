@@ -29,8 +29,8 @@ class CrossSourceResume {
           required String baseUrl}) =>
       bangumiId == currentBangumiId &&
       pluginName == currentPlugin &&
-      normalizeEpisodeUrl(baseUrl, src) ==
-          normalizeEpisodeUrl(baseUrl, currentSrc) &&
+      normalizedEpisodeKey(baseUrl, src) ==
+          normalizedEpisodeKey(baseUrl, currentSrc) &&
       offset >= 0 &&
       road >= 0 &&
       road < roads.length &&
@@ -38,8 +38,8 @@ class CrossSourceResume {
       episode <= roads[road].data.length &&
       episode <= roads[road].identifier.length &&
       episodePageUrl.isNotEmpty &&
-      normalizeEpisodeUrl(baseUrl, roads[road].data[episode - 1]) ==
-          episodePageUrl;
+      normalizedEpisodeKey(baseUrl, roads[road].data[episode - 1]) ==
+          episodeUrlKey(episodePageUrl);
 }
 
 /// The most recent online watch may offer an explicit same-work/season choice.
@@ -66,8 +66,8 @@ List<CrossSourceResume> crossSourceResumeChoices({
       history.lastWatchEpisode <= 0 ||
       history.lastSrc.isEmpty ||
       (history.adapterName == pluginName &&
-          normalizeEpisodeUrl(baseUrl, history.lastSrc) ==
-              normalizeEpisodeUrl(baseUrl, src))) {
+          normalizedEpisodeKey(baseUrl, history.lastSrc) ==
+              normalizedEpisodeKey(baseUrl, src))) {
     return const [];
   }
   final progress = history.progresses[history.lastWatchEpisode];

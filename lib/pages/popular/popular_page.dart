@@ -811,16 +811,15 @@ class _PopularPageState extends State<PopularPage> with KazumiDialogOwner {
     _tagSelectionTimer?.cancel();
   }
 
-  Future<void> _openRecent(History entry, FocusNode origin) =>
-      _openHomeDetail(entry.bangumiItem, recentOrigin: origin);
+  Future<void> _openRecent(History entry, FocusNode origin, bool resume) =>
+      _openHomeDetail(entry.bangumiItem,
+          recentOrigin: origin, resumeHistory: resume);
 
   Future<void> _openChannel(BangumiItem item) => _openHomeDetail(item);
 
   Future<void> _navigateHomeItem(BangumiItem item, bool resumeHistory) async {
     if (TvMode.enabled && resumeHistory) {
-      final histories = HistoryRepository()
-          .getAllHistories()
-          .where((history) => history.bangumiItem.id == item.id);
+      final histories = _historyRepository.recentSubjects(subject: item.id);
       if (histories.isNotEmpty) {
         final cancel = RuleCancelToken();
         Future<Object?>? playback;
@@ -1867,7 +1866,7 @@ class _RecentWatchHeader extends SliverPersistentHeaderDelegate {
       required this.onNavigation});
   final double height;
   final List<History> entries;
-  final Future<void> Function(History, FocusNode) onOpen;
+  final Future<void> Function(History, FocusNode, bool) onOpen;
   final VoidCallback onNavigation;
   @override
   double get minExtent => height;

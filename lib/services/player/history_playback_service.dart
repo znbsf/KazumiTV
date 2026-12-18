@@ -1,3 +1,4 @@
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/modules/history/history_module.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
@@ -5,6 +6,8 @@ import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/player/recent_video_cache_service.dart';
+import 'package:kazumi/services/player/recent_video_playback.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart'
     show RuleCancelToken;
 
@@ -29,7 +32,11 @@ class HistoryPlaybackUnavailable extends HistoryPlaybackResult {
 /// The history page and the my page share this one resolution path; cards
 /// carry no source-lookup logic of their own.
 class HistoryPlaybackService {
-  HistoryPlaybackService(this._pluginsController, this._downloadController);
+  HistoryPlaybackService(this._pluginsController, this._downloadController,
+      {RecentVideoCacheService? recentCache})
+      : _recentCache = recentCache ?? RecentVideoCacheService.shared;
+
+  final RecentVideoCacheService _recentCache;
 
   final PluginsController _pluginsController;
   final DownloadController _downloadController;
@@ -48,10 +55,42 @@ class HistoryPlaybackService {
           : HistoryPlaybackReady(args);
     }
 
+    if (cancelToken?.isCancelled == true) {
+      return const HistoryPlaybackUnavailable('已取消');
+    }
     final args = await _onlineArgs(history, cancelToken);
-    return args == null
-        ? const HistoryPlaybackUnavailable('在线源不可用，请重新选择播放源')
-        : HistoryPlaybackReady(args);
+    if (cancelToken?.isCancelled == true) {
+      return const HistoryPlaybackUnavailable('已取消');
+    }
+    if (args != null) return HistoryPlaybackReady(args);
+    // Keep normal online playback (including next episode) when possible.
+    // An unavailable source may still have this exact episode on disk.
+    if (history.episodePageUrl.isNotEmpty) {
+      final cache = _recentCache;
+      final plugin = _pluginsController.enabledPlugins
+          .where((p) => p.name == history.adapterName)
+          .firstOrNull;
+      if (plugin != null && cache.enabled) {
+        try {
+          final entries =
+              await cache.list().timeout(const Duration(seconds: 2));
+          if (cancelToken?.isCancelled != true &&
+              cache.enabled &&
+              _pluginsController.enabledPlugins.contains(plugin)) {
+            for (final entry in entries) {
+              if (matchesRecentEpisode(entry, history, plugin.baseUrl)) {
+                return HistoryPlaybackReady(
+                    recentVideoPlayback(entry, subject: history.bangumiItem));
+              }
+            }
+          }
+        } catch (error) {
+          KazumiLogger()
+              .w('History: offline fallback unavailable', error: error);
+        }
+      }
+    }
+    return const HistoryPlaybackUnavailable('在线源不可用，请重新选择播放源');
   }
 
   Future<VideoPlaybackArgs?> _onlineArgs(
@@ -108,7 +147,8 @@ class HistoryPlaybackService {
     DownloadEpisode? numberMatch;
     for (final episode in downloadedEpisodes) {
       if (history.episodePageUrl.isNotEmpty &&
-          episode.episodePageUrl == history.episodePageUrl) {
+          episodeUrlKey(episode.episodePageUrl) ==
+              episodeUrlKey(history.episodePageUrl)) {
         targetEpisode = episode;
         break;
       }

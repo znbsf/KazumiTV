@@ -150,13 +150,18 @@ class VideoWebviewAndroidImpl
       callback: (args) {
         if (!_isCurrentReply(args) || _useLegacyParser) return;
         final url = args[0].toString();
+        if (!isVideoParserNetworkUrl(url) || isVideoParserAdUrl(url)) return;
+        if (args.length > 2) {
+          if (args[2] case final String body) {
+            _resolve(url, playlist: body);
+          }
+          return;
+        }
         if (nestedVideoPageUrl(url) case final page?) {
           notifyNestedPageCandidate(page);
           return;
         }
-        if (isVideoParserNetworkUrl(url) && !isVideoParserAdUrl(url)) {
-          _resolve(url);
-        }
+        _resolve(url);
       },
     );
   }
@@ -167,14 +172,14 @@ class VideoWebviewAndroidImpl
       args.length >= 2 &&
       args[1] == _session;
 
-  void _resolve(String url) {
+  void _resolve(String url, {String? playlist}) {
     _playerCompat.cancel();
     isIframeLoaded = true;
     isVideoSourceLoaded = true;
     _pageActive = false;
     videoLoadingEventController.add(false);
     _log('Loading video source: $url');
-    notifyVideoSourceResolved(url);
+    notifyVideoSourceResolved(url, playlist: playlist);
     // The source service owns and awaits page retirement before reuse.
     // Starting a second, unawaited about:blank here can clear the next page.
   }

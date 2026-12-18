@@ -21,6 +21,7 @@ import 'package:kazumi/services/network/system_proxy_service.dart';
 import 'package:kazumi/services/player/playback_cache_policy.dart';
 import 'package:kazumi/services/player/playback_history_recorder.dart';
 import 'package:kazumi/services/player/android_video_output.dart';
+import 'package:kazumi/services/player/media_runtime.dart';
 import 'package:kazumi/services/player/player_error_mapper.dart';
 import 'package:kazumi/services/player/player_screenshot_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -406,7 +407,7 @@ abstract class _PlayerPlaybackController with Store {
       return null;
     }
     final candidate = _OwnedPlayer(
-      Player(
+      createMediaPlayer(
         configuration: PlayerConfiguration(
           bufferSize: cachePolicy.bufferSize,
           osc: false,
@@ -429,10 +430,12 @@ abstract class _PlayerPlaybackController with Store {
         url: videoUrl(),
         detail:
             'owner=${identityHashCode(candidate)} recovery=${recoverySnapshot != null}');
+    final httpHint = PlaybackHttpHint();
     candidate.subscriptions.add(player.stream.log.listen((event) {
       if (!isCurrentPlayer(player)) return;
       // Keep only warning/error/fatal native context, not verbose HTTP headers.
       if (['warn', 'error', 'fatal'].contains(event.level)) {
+        if (TvMode.enabled) httpHint.observe(event.text);
         candidate.trace.event('mpv_${event.level}',
             detail: '${event.prefix}: ${event.text}');
       }
@@ -655,11 +658,13 @@ abstract class _PlayerPlaybackController with Store {
               }
               if (isCurrentPlayer(player) &&
                   (recoverySnapshot != null || !recoveryBlocksCompletion)) {
-                final actionableMessage = PlayerErrorMapper.toActionableMessage(
-                  event,
-                  isBuffering: playerBuffering,
-                  softwareRecovery: recoverySnapshot != null,
-                );
+                final missing = recoverySnapshot == null ? httpHint.take() : null;
+                final actionableMessage = missing ??
+                    PlayerErrorMapper.toActionableMessage(
+                      event,
+                      isBuffering: playerBuffering,
+                      softwareRecovery: recoverySnapshot != null,
+                    );
                 if (actionableMessage != null) {
                   if (onPlaybackError != null) {
                     onPlaybackError(actionableMessage);

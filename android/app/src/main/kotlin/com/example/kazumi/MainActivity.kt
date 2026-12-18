@@ -49,6 +49,7 @@ class MainActivity: AudioServiceActivity() {
     private var tvBackDownAt: Long? = null
     private var episodeBrowserBridge: EpisodeBrowserBridge? = null
     private var updateBridge: TvUpdateBridge? = null
+    private var geckoParser: GeckoParserBridge? = null
 
     private var pipIsPlaying = false
     private var pipDanmakuEnabled = false
@@ -90,6 +91,8 @@ class MainActivity: AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        geckoParser?.detach()
+        geckoParser = null
         updateBridge?.detach()
         updateBridge = null
         episodeBrowserBridge?.detach()
@@ -163,6 +166,8 @@ class MainActivity: AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        geckoParser?.detach()
+        geckoParser = GeckoParserBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         episodeBrowserBridge?.detach()
         episodeBrowserBridge = EpisodeBrowserBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         updateBridge?.detach()
@@ -287,6 +292,8 @@ class MainActivity: AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
+        geckoParser?.detach()
+        geckoParser = null
         episodeBrowserBridge?.detach()
         episodeBrowserBridge = null
         super.cleanUpFlutterEngine(flutterEngine)

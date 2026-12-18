@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:kazumi/services/video_source/response_playlist.dart';
+import 'package:kazumi/services/video_source/parser_fallback_memory.dart';
 import 'package:kazumi/services/logging/playback_trace.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/services/video_source/video_source_service.dart';
 import 'package:kazumi/services/video_source/webview_video_source_service.dart';
@@ -17,7 +22,274 @@ const _staleVideo = 'https://example.test/video/stale.m3u8';
 
 Future<void> _flushAsync() => Future<void>.delayed(Duration.zero);
 
+class _TempPath extends PathProviderPlatform {
+  _TempPath(this.path);
+  final String path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
+}
+
 void main() {
+  group('TV parser priority', () {
+    late _FakeWebviewController system, gecko;
+    late WebViewVideoSourceService service;
+    late ParserOrder order;
+    late int preparations;
+    late Future<bool> Function() prepare;
+    late String saved;
+    late List<String> notices;
+    late DateTime now;
+    late ParserFallbackMemory memory;
+    setUp(() {
+      saved = '';
+      notices = [];
+      now = DateTime.utc(2026, 12, 12);
+      memory = ParserFallbackMemory(
+        read: () => saved,
+        write: (value) async {
+          saved = value;
+        },
+        now: () => now,
+      );
+      order = ParserOrder.systemFirst;
+      preparations = 0;
+      prepare = () async => true;
+      system = _FakeWebviewController();
+      gecko = _FakeWebviewController();
+      system.onLoad = (_) async => system.emit(_firstVideo);
+      gecko.onLoad = (_) async => gecko.emit(_secondVideo);
+      service = WebViewVideoSourceService(
+        parserOrder: () async => order,
+        fallbackMemory: memory,
+        onParserNotice: notices.add,
+        prepareFeatures: () async {},
+        prepareGecko: () {
+          preparations++;
+          return prepare();
+        },
+        controllerFactory: () => system,
+        geckoFactory: () => gecko,
+        diagnosticSink: (_) {},
+      );
+      addTearDown(service.dispose);
+    });
+    Future<VideoSource> resolve() => service.resolve(_firstPage,
+        useLegacyParser: true,
+        offset: 7,
+        timeout: const Duration(milliseconds: 150));
+
+    test('system hit never starts Gecko, preference changes on next resolve',
+        () async {
+      expect((await resolve()).url, _firstVideo);
+      expect(preparations, 0);
+      order = ParserOrder.geckoFirst;
+      expect((await resolve()).url, _secondVideo);
+      expect(system.disposals, 1);
+      expect(gecko.loads, hasLength(1));
+    });
+    test('system timeout retries the same episode, offset and parser mode',
+        () async {
+      system.onLoad = null;
+      expect((await resolve()).offset, 7);
+      expect(gecko.loads, system.loads);
+      expect(system.disposals, 1);
+    });
+    test('platform failure learns only for the original host across episodes',
+        () async {
+      system.initFailure = PlatformException(code: 'unavailable');
+      expect((await resolve()).url, _secondVideo);
+      expect(system.disposals, 1);
+      expect(
+          notices, ['正在使用 系统 WebView 解析', '系统 WebView 解析失败，切换到 GeckoView 重试']);
+      expect((await service.resolve(_secondPage, useLegacyParser: true)).url,
+          _secondVideo);
+      expect(notices.last, '沿用本站上次成功的 GeckoView 解析');
+      expect(gecko.loads, hasLength(2));
+      system = _FakeWebviewController();
+      system.onLoad = (_) async => system.emit(_firstVideo);
+      expect(
+          (await service.resolve('https://another.example.test/episode/2',
+                  useLegacyParser: true))
+              .url,
+          _firstVideo);
+      expect(gecko.disposals, 1);
+    });
+    test('remembered engine failure recovers the configured priority',
+        () async {
+      await memory.record(_firstPage, useBackup: true);
+      gecko.onLoad =
+          (_) async => gecko.emitError(const VideoSourceNotFoundException());
+      expect((await resolve()).url, _firstVideo);
+      expect(notices.last, 'GeckoView 解析失败，切换到 系统 WebView 重试');
+      expect(memory.prefersBackup(_firstPage), isFalse);
+      expect((await resolve()).url, _firstVideo);
+      expect(gecko.loads, hasLength(1));
+    });
+    test('expiry is fixed even on hits and malformed data is ignored',
+        () async {
+      saved = 'bad json';
+      expect(memory.prefersBackup(_firstPage), isFalse);
+      await memory.record('https://EXAMPLE.test/path?secret=1',
+          useBackup: true);
+      expect((jsonDecode(saved) as Map).keys, ['example.test']);
+      now = now.add(const Duration(hours: 23));
+      expect((await resolve()).url, _secondVideo);
+      now = now.add(const Duration(hours: 1));
+      expect((await resolve()).url, _firstVideo);
+    });
+    test('invalid hosts are ignored and the oldest host is evicted', () async {
+      await memory.record('file:///movie.mp4', useBackup: true);
+      expect(saved, isEmpty);
+      for (var i = 0; i <= ParserFallbackMemory.capacity; i++) {
+        await memory.record('https://$i.test/1', useBackup: true);
+      }
+      expect((jsonDecode(saved) as Map).length, ParserFallbackMemory.capacity);
+      expect(memory.prefersBackup('https://0.test/2'), isFalse);
+      expect(memory.prefersBackup('https://1.test/2'), isTrue);
+    });
+    test('a preference change during retry prevents a stale write', () async {
+      system.initFailure = PlatformException(code: 'unavailable');
+      gecko.onLoad = (_) async {
+        order = ParserOrder.geckoFirst;
+        gecko.emit(_secondVideo);
+      };
+      expect((await resolve()).url, _secondVideo);
+      expect(saved, isEmpty);
+    });
+    test('Gecko unavailable falls back to system', () async {
+      order = ParserOrder.geckoFirst;
+      prepare = () async => false;
+      expect((await resolve()).url, _firstVideo);
+      expect(gecko.initializations, 0);
+      expect((await resolve()).url, _firstVideo);
+      expect(notices.last, '沿用本站上次成功的 系统 WebView 解析');
+    });
+    test('both fail once without cycling', () async {
+      order = ParserOrder.geckoFirst;
+      gecko.onLoad =
+          (_) async => gecko.emitError(const VideoSourceNotFoundException());
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceNotFoundException>()));
+      expect(gecko.loads, hasLength(1));
+      expect(system.loads, hasLength(1));
+      expect(saved, isEmpty);
+    });
+    test('explicit rejection does not retry', () async {
+      system.onLoad = (_) async =>
+          system.emitError(const VideoSourceRejectedException('403'));
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceRejectedException>()));
+      expect(saved, isEmpty);
+      expect(preparations, 0);
+    });
+    test('system only never tries Gecko after failure', () async {
+      order = ParserOrder.systemOnly;
+      await memory.record(_firstPage, useBackup: true);
+      expect((await resolve()).url, _firstVideo);
+      expect(notices, isEmpty);
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      await expectLater(
+          resolve(), throwsA(isA<VideoSourceNotFoundException>()));
+      expect(preparations, 0);
+    });
+    test('cancel during first page prevents retry', () async {
+      system.onLoad = null;
+      final result = resolve();
+      await system.firstLoadStarted.future;
+      service.cancel();
+      await expectLater(result, throwsA(isA<VideoSourceCancelledException>()));
+      expect(preparations, 0);
+    });
+    test('cancel during fallback preparation prevents late controller creation',
+        () async {
+      final started = Completer<void>();
+      final gate = Completer<bool>();
+      prepare = () {
+        started.complete();
+        return gate.future;
+      };
+      system.onLoad =
+          (_) async => system.emitError(const VideoSourceNotFoundException());
+      final result = resolve();
+      await started.future;
+      service.cancel();
+      await expectLater(result, throwsA(isA<VideoSourceCancelledException>()));
+      gate.complete(true);
+      await _flushAsync();
+      expect(saved, isEmpty);
+      expect(gecko.initializations, 0);
+    });
+  });
+
+  test('non-GET HLS becomes a local playlist for playback and download',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('kazumi-hls-');
+    final previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _TempPath(dir.path);
+    addTearDown(() async {
+      PathProviderPlatform.instance = previous;
+      await dir.delete(recursive: true);
+    });
+    final controller = _FakeWebviewController();
+    controller.onLoad = (_) async => controller.emit(_firstVideo,
+        format: VideoSourceFormat.hls, playlist: '#EXTM3U\nclip.ts\n');
+    final service = _service(controllerFactory: () => controller);
+    addTearDown(service.dispose);
+    final source =
+        await service.resolve(_firstPage, useLegacyParser: false, offset: 32);
+    expect(source.offset, 32);
+    expect(source.format, VideoSourceFormat.hls);
+    expect(ResponsePlaylist.isTemporary(source.url), isTrue);
+    expect(await ResponsePlaylist.read(source.url),
+        '#EXTM3U\nhttps://example.test/video/clip.ts');
+    await expectLater(
+        ResponsePlaylist.read(_firstVideo), throwsFormatException);
+  });
+
+  for (final cancel in [true, false]) {
+    test('lazy feature probe respects ${cancel ? 'cancellation' : 'timeout'}',
+        () async {
+      final probe = Completer<void>();
+      final started = Completer<void>();
+      var creations = 0;
+      final controller = _FakeWebviewController();
+      controller.onLoad = (_) async => controller.emit(_secondVideo);
+      final service = WebViewVideoSourceService(
+        prepareFeatures: () {
+          if (!started.isCompleted) started.complete();
+          return probe.future;
+        },
+        controllerFactory: () {
+          creations++;
+          return controller;
+        },
+        diagnosticSink: (_) {},
+      );
+      addTearDown(service.dispose);
+      expect(started.isCompleted, isFalse);
+      final result = service.resolve(_firstPage,
+          useLegacyParser: false,
+          timeout: Duration(milliseconds: cancel ? 1000 : 30));
+      final failed = expectLater(
+          result,
+          throwsA(cancel
+              ? isA<VideoSourceCancelledException>()
+              : isA<VideoSourceTimeoutException>()));
+      await started.future;
+      if (cancel) service.cancel();
+      await failed;
+      probe.complete();
+      await _flushAsync();
+      expect(creations, 0);
+      expect((await service.resolve(_secondPage, useLegacyParser: false)).url,
+          _secondVideo);
+      expect(creations, 1);
+    });
+  }
+
   test('stuck timeout diagnostics remain bounded and do not poison retry',
       () async {
     final gate = Completer<void>();
@@ -641,8 +913,11 @@ class _FakeWebviewController extends VideoWebviewController<Object> {
   @override
   Stream<VideoParserEvent> get onVideoURLParser => _parser.stream;
 
-  void emit(String url, {VideoSourceFormat format = VideoSourceFormat.auto}) =>
-      _parser.add((url: url, offset: offset, format: format));
+  void emit(String url,
+          {VideoSourceFormat format = VideoSourceFormat.auto,
+          String? playlist}) =>
+      _parser
+          .add((url: url, offset: offset, format: format, playlist: playlist));
 
   void emitError(Object error) => _parser.addError(error, StackTrace.current);
   void candidate(String url) => notifyNestedPageCandidate(url);

@@ -6,11 +6,13 @@ import 'project_update_policy.dart';
 class TvUpdateAsset {
   const TvUpdateAsset(
       {required this.version,
+      required this.gecko,
       required this.abi,
       required this.url,
       required this.sha256,
       required this.size});
   final String version, abi, url, sha256;
+  final bool gecko;
   final int size;
 
   static const packageName = 'com.znbsf.kazumi.fluttertv';
@@ -23,13 +25,16 @@ class TvUpdateAsset {
     if (identity == null ||
         identity['package'] != packageName ||
         identity['certificate'] != certificate ||
-        identity['debuggable'] != false) {
+        identity['debuggable'] != false ||
+        identity['gecko'] is! bool) {
       throw const FormatException('此安装包不参与正式版升级');
     }
-    return select(release, List<String>.from(identity['abis'] as List));
+    return select(release, List<String>.from(identity['abis'] as List),
+        gecko: identity['gecko'] as bool);
   }
 
-  static TvUpdateAsset select(Map<String, dynamic> release, List<String> abis) {
+  static TvUpdateAsset select(Map<String, dynamic> release, List<String> abis,
+      {bool gecko = false}) {
     if (!ProjectUpdatePolicy.acceptsRelease(release)) {
       throw const FormatException('更新来源无效');
     }
@@ -39,7 +44,9 @@ class TvUpdateAsset {
     if (assets is! List) throw const FormatException('发布版本缺少安装包');
     for (final abi in abis) {
       if (!['arm64-v8a', 'armeabi-v7a', 'x86_64'].contains(abi)) continue;
-      final name = 'KazumiTV-$version-$abi.apk';
+      // Never switch editions if a release lacks a matching asset. The
+      // standard filename is also consumed by older Android 7 clients.
+      final name = 'KazumiTV-$version${gecko ? '-gecko' : ''}-$abi.apk';
       final matches =
           assets.whereType<Map>().where((a) => a['name'] == name).toList();
       if (matches.isEmpty) continue;
@@ -59,13 +66,14 @@ class TvUpdateAsset {
         throw const FormatException('安装包下载地址或校验信息无效');
       }
       return TvUpdateAsset(
+          gecko: gecko,
           version: version,
           abi: abi,
           url: url as String,
           sha256: digest.substring(7).toLowerCase(),
           size: size);
     }
-    throw const FormatException('此版本没有适合当前电视架构的安装包');
+    throw FormatException('没有适合当前电视架构的${gecko ? "增强版" : "标准版"}安装包');
   }
 
   Map<String, Object> arguments(String path) => {

@@ -107,6 +107,35 @@ async function check(name, action) { await action(); checks.push({ name, passed:
     xhr.fire('load');
     assert.deepEqual(page.calls, [['VideoBridgeDebug', xhr.responseURL, 1]]);
   });
+  await check('non-GET xhr keeps manifest while the bridge is pending', async () => {
+    const page = realm();
+    const bridge = page.window.flutter_inappwebview;
+    page.window.flutter_inappwebview = null;
+    page.run(scripts.normal1);
+    const xhr = new page.window.XMLHttpRequest();
+    xhr.open('post', '/api/stream');
+    xhr.responseText = '#EXTM3U\nclip.ts';
+    xhr.responseURL = 'https://media.example/path/redirect';
+    xhr.fire('load');
+    page.window.flutter_inappwebview = bridge;
+    page.run(scripts.poll1);
+    assert.deepEqual(page.calls, [['VideoBridgeDebug', xhr.responseURL, 1, xhr.responseText]]);
+  });
+  await check('fetch method follows the response and disposal restores fetch', async () => {
+    const page = realm();
+    const body = '#EXTM3U\nvideo.ts';
+    const fetch = page.window.fetch = async input => new page.window.Response(input.url, body);
+    page.run(scripts.normal1);
+    const request = {method: 'POST', url: 'https://media.example/path/index'};
+    const response = await page.window.fetch(request);
+    assert.equal(await response.text(), body);
+    const other = await page.window.fetch({ ...request, url: request.url + '2' }, {method: 'GET'});
+    await other.text();
+    assert.deepEqual(page.calls, [['VideoBridgeDebug', request.url, 1, body],
+                                  ['VideoBridgeDebug', request.url + '2', 1]]);
+    page.window.__kazumiVideoParser.dispose();
+    assert.equal(page.window.fetch, fetch);
+  });
   await check('new session disposes old hooks, observers and queued async replies', async () => {
     const page = realm();
     let finish;

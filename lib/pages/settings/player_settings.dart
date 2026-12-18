@@ -15,6 +15,7 @@ import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/utils/device.dart';
+import 'package:kazumi/webview/video/impl/video_gecko_impl.dart';
 
 class PlayerSettingsPage extends StatefulWidget {
   const PlayerSettingsPage({super.key});
@@ -32,6 +33,8 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   late double defaultShortcutForwardPlaySpeed;
   late PlayerAspectRatio defaultAspectRatioMode;
   late bool hAenable;
+  bool hasGecko = false;
+  late bool preferGecko;
   late bool androidEnableOpenSLES;
   late bool androidAutoEnterPIP;
   late bool playResume;
@@ -54,6 +57,11 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   void initState() {
     super.initState();
     _loadSettingsFromStorage();
+    if (Platform.isAndroid && TvMode.enabled) {
+      VideoGeckoImpl.isAvailable().then((available) {
+        if (mounted && available) setState(() => hasGecko = true);
+      });
+    }
   }
 
   void _loadSettingsFromStorage() {
@@ -65,6 +73,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
       GStorage.getSetting<int>(SettingsKeys.defaultAspectRatioType),
     );
     hAenable = GStorage.getSetting<bool>(SettingsKeys.hAenable);
+    preferGecko = GStorage.getSetting(SettingsKeys.preferGecko);
     androidEnableOpenSLES =
         GStorage.getSetting<bool>(SettingsKeys.androidEnableOpenSLES);
     androidAutoEnterPIP =
@@ -289,6 +298,29 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 ),
               ],
               const LowMemoryModeSettingsTile(),
+              if (hasGecko)
+                SettingsTile.switchTile(
+                  leading: Icons.web_rounded,
+                  title: const Text('优先使用 GeckoView 解析'),
+                  description:
+                      Text(GStorage.getSetting(SettingsKeys.proxyEnable)
+                          ? '应用代理已开启，当前仅使用系统 WebView'
+                          : preferGecko
+                              ? '失败后改用系统 WebView。按站点记住成功的备用内核 24 小时，切换优先级清空记忆'
+                              : '失败后改用 GeckoView。按站点记住成功的备用内核 24 小时，切换优先级清空记忆'),
+                  initialValue: preferGecko,
+                  onToggle: (value) async {
+                    final next = value ?? !preferGecko;
+                    await GStorage.putSetting(SettingsKeys.preferGecko, next);
+                    if (!mounted || !context.mounted) return;
+                    setState(() => preferGecko = next);
+                    KazumiDialog.showToast(
+                        context: context,
+                        message: GStorage.getSetting(SettingsKeys.proxyEnable)
+                            ? '已保存优先级，代理开启时仅使用系统 WebView'
+                            : '已改为优先使用 ${next ? "GeckoView" : "系统 WebView"}，已清空站点记忆');
+                  },
+                ),
               if (Platform.isAndroid) ...[
                 SettingsTile.switchTile(
                   leading: Icons.graphic_eq_rounded,

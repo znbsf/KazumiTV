@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/services/update/tv_update_asset.dart';
+import 'package:kazumi/utils/crypto.dart';
 
 Map<String, dynamic> release({List<Map<String, dynamic>>? assets}) => {
       'tag_name': 'v0.4.5',
@@ -9,17 +13,71 @@ Map<String, dynamic> release({List<Map<String, dynamic>>? assets}) => {
       'prerelease': false,
       'assets': assets ?? [apk('armeabi-v7a'), apk('arm64-v8a'), apk('x86_64')],
     };
-Map<String, dynamic> apk(String abi) => {
-      'name': 'KazumiTV-0.4.5-$abi.apk',
-      'browser_download_url':
-          'https://github.com/znbsf/KazumiTV/releases/download/v0.4.5/KazumiTV-0.4.5-$abi.apk',
-      'digest': 'sha256:${'a' * 64}',
-      'size': 30000000,
-      'state': 'uploaded',
-    };
+Map<String, dynamic> apk(String abi, {bool gecko = false}) {
+  final name = 'KazumiTV-0.4.5${gecko ? '-gecko' : ''}-$abi.apk';
+  return {
+    'name': name,
+    'browser_download_url':
+        'https://github.com/znbsf/KazumiTV/releases/download/v0.4.5/$name',
+    'digest': 'sha256:${'a' * 64}',
+    'size': 30000000,
+    'state': 'uploaded',
+  };
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('update SHA-256 covers every chunk, a short tail and missing files',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('tv-apk-');
+    addTearDown(() => dir.delete(recursive: true));
+    final apkFile = File('${dir.path}/update.apk');
+    final data = List<int>.generate(3 * 65536 + 7, (i) => i % 251);
+    await apkFile.writeAsBytes(data);
+    expect(await calculateFileHash(apkFile), sha256.convert(data).toString());
+    await apkFile.writeAsBytes([1], mode: FileMode.append);
+    expect(await calculateFileHash(apkFile),
+        isNot(sha256.convert(data).toString()));
+    await apkFile.delete();
+    await expectLater(
+        calculateFileHash(apkFile), throwsA(isA<FileSystemException>()));
+  });
+  for (final gecko in [false, true]) {
+    test('selects only the installed edition across ABIs (gecko=$gecko)', () {
+      const abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
+      final all = release(assets: [
+        for (final abi in abis.reversed) ...[
+          apk(abi, gecko: !gecko),
+          apk(abi, gecko: gecko)
+        ]
+      ]);
+      for (final abi in abis) {
+        final chosen = TvUpdateAsset.select(all, [abi, ...abis], gecko: gecko);
+        expect(chosen.gecko, gecko);
+        expect(chosen.url, apk(abi, gecko: gecko)['browser_download_url']);
+      }
+      final other = apk(abis.first, gecko: !gecko);
+      final correct = apk(abis.first, gecko: gecko);
+      for (final assets in [
+        [other],
+        [correct, correct],
+        [
+          {...correct, 'browser_download_url': other['browser_download_url']}
+        ],
+        [
+          {...correct, 'digest': null},
+          other
+        ],
+      ]) {
+        expect(
+            () => TvUpdateAsset.select(release(assets: assets), abis,
+                gecko: gecko),
+            throwsFormatException);
+      }
+      final partial = release(assets: [other, apk(abis[1], gecko: gecko)]);
+      expect(TvUpdateAsset.select(partial, abis, gecko: gecko).abi, abis[1]);
+    });
+  }
   test('uses OS ABI order, not asset order or physical CPU marketing name', () {
     final r = release();
     expect(
@@ -106,12 +164,15 @@ void main() {
       'package': TvUpdateAsset.packageName,
       'certificate': TvUpdateAsset.certificate,
       'debuggable': false,
+      'gecko': false,
       'abis': ['armeabi-v7a']
     };
     for (final change in <Map<String, dynamic>>[
       {'package': '${TvUpdateAsset.packageName}.remoteqa'},
       {'certificate': 'wrong'},
       {'debuggable': true},
+      {'gecko': null},
+      {'gecko': 'true'},
     ]) {
       messenger.setMockMethodCallHandler(
           TvUpdateAsset.channel, (_) async => {...valid, ...change});
@@ -121,6 +182,14 @@ void main() {
     messenger.setMockMethodCallHandler(
         TvUpdateAsset.channel, (_) async => valid);
     expect((await TvUpdateAsset.forDevice(release())).abi, 'armeabi-v7a');
+    messenger.setMockMethodCallHandler(
+        TvUpdateAsset.channel, (_) async => {...valid, 'gecko': true});
+    await expectLater(
+        TvUpdateAsset.forDevice(release()), throwsFormatException);
+    final dual =
+        release(assets: [apk('armeabi-v7a'), apk('armeabi-v7a', gecko: true)]);
+    expect((await TvUpdateAsset.forDevice(dual)).url,
+        endsWith('-gecko-armeabi-v7a.apk'));
   });
   test('native validation and install receive the same exact hash and identity',
       () async {

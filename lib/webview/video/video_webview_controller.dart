@@ -14,6 +14,7 @@ typedef VideoParserEvent = ({
   String url,
   int offset,
   VideoSourceFormat format,
+  String? playlist,
 });
 
 typedef VideoParserDiagnostic = ({String stage, String url, String detail});
@@ -82,14 +83,23 @@ abstract class VideoWebviewController<T> {
       _videoParserEventController.stream;
 
   @protected
+  void notifyVideoSourceError(Object error) {
+    if (!_videoParserEventController.isClosed) {
+      _videoParserEventController.addError(error);
+    }
+  }
+
+  @protected
   void notifyVideoSourceResolved(
     String url, {
     VideoSourceFormat format = VideoSourceFormat.auto,
+    String? playlist,
   }) {
     _videoParserEventController.add((
       url: url,
       offset: offset,
-      format: format,
+      format: playlist == null ? format : VideoSourceFormat.hls,
+      playlist: playlist,
     ));
   }
 

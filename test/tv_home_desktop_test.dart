@@ -33,9 +33,9 @@ class _Paths extends PathProviderPlatform {
 class _CountingHistory extends HistoryRepository {
   int reads = 0;
   @override
-  List<History> getAllHistories() {
+  List<History> readRecent({int? subject}) {
     reads++;
-    return super.getAllHistories();
+    return super.readRecent(subject: subject);
   }
 }
 
@@ -595,8 +595,59 @@ void main() {
     });
   }
 
+  testWidgets('recent OK resumes, held OK opens details, back restores origin',
+      (tester) async {
+    final entry = History(
+        focusItem(41), 12, 'source', DateTime(2026, 10, 1), '/show', '第12集');
+    await tester.runAsync(() => GStorage.histories.put(entry.key, entry));
+    final app = await _mount(tester);
+    await _openRecentLink(tester, 41);
+    expect(app.playback.opened.single.key, entry.key);
+    expect(find.textContaining('续播路由'), findsOneWidget);
+    await rootNavigatorKey.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(_node(tester, 'TV recent 41').hasPrimaryFocus, isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(app.openedInfoIds, [41]);
+    expect(app.playback.opened, hasLength(1));
+    await rootNavigatorKey.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    final remote = AppRemote.instance;
+    final lease = remote.attachShell();
+    addTearDown(lease.release);
+    expect(
+        await remote.dispatch('ok', revision: remote.state['revision'] as int),
+        isTrue);
+    await tester.pumpAndSettle();
+    expect(app.playback.opened, hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone shortcuts are home-only and do not expose viewing titles',
+      (tester) async {
+    await _seedRecent(tester);
+    await _mount(tester);
+    final remote = AppRemote.instance;
+    final lease = remote.attachShell();
+    addTearDown(lease.release);
+    final state = remote.state;
+    expect((state['keys'] as List).map((e) => e['id']),
+        containsAll(['search', 'history', 'favorites']));
+    expect(state.toString(), isNot(contains('本地测试番剧')));
+    expect(await remote.dispatch('history', revision: state['revision'] as int),
+        isTrue);
+    await tester.pumpAndSettle();
+    expect((remote.state['keys'] as List).map((e) => e['id']),
+        isNot(contains('favorites')));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-      'recent links read Dart history, deduplicate, and open only details', (
+      'recent links read Dart history, deduplicate, and open details for missing sources',
+      (
     tester,
   ) async {
     final entries = [

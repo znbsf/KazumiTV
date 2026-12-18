@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:kazumi/services/player/recent_video_cache.dart';
+import 'package:kazumi/services/player/recent_video_cache_service.dart';
+import 'package:kazumi/pages/video/video_playback_args.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
@@ -41,6 +45,7 @@ class _SearchRule extends Plugin {
         );
   int searches = 0;
   int chapters = 0;
+  bool unavailable = false;
   Future<PluginSearchResponse>? response;
 
   @override
@@ -62,9 +67,25 @@ class _SearchRule extends Plugin {
     RuleCancelToken? cancelToken,
   }) async {
     chapters++;
+    if (unavailable) return [];
     return [
       Road(name: 'main', data: ['/episode'], identifier: ['1'])
     ];
+  }
+}
+
+class _Cache extends Fake implements RecentVideoCacheService {
+  _Cache(this.entry);
+  final Map<String, dynamic> entry;
+  int calls = 0;
+  void Function()? onRead;
+  @override
+  bool enabled = true;
+  @override
+  Future<List<Map<String, dynamic>>> list() async {
+    calls++;
+    onRead?.call();
+    return [entry];
   }
 }
 
@@ -159,6 +180,59 @@ void main() {
       service.cancel();
     });
   }
+
+  test('history falls back to the exact cached episode only when allowed',
+      () async {
+    final rule = _SearchRule('test')..unavailable = true;
+    final plugins = PluginsController()..pluginList.add(rule);
+    final history = History(
+        BangumiItem.fromJson({
+          'id': 27,
+          'name': 'fixture',
+          'rating': <String, dynamic>{},
+          'images': <String, String>{},
+        }),
+        3,
+        'test',
+        DateTime.utc(2026),
+        '/show',
+        'ep3',
+        episodePageUrl: '/ep3')
+      ..progresses[3] = Progress(3, 0, 3000);
+    final id = RecentVideoCache.keyFor(jsonEncode(
+        [27, 'test', rule.baseUrl, 0, '${rule.baseUrl}/ep3', false]));
+    final cache = _Cache({
+      'id': id,
+      'complete': true,
+      'saved': 1,
+      'total': 1,
+      'bytes': 100,
+      'metadata': {
+        'bangumiId': 27,
+        'title': 'fixture',
+        'pluginName': 'test',
+        'episode': 3,
+        'episodeTitle': 'ep3',
+        'road': 0,
+        'adBlocker': false
+      }
+    });
+    final service =
+        HistoryPlaybackService(plugins, _UnusedDownload(), recentCache: cache);
+    final result = await service.open(history) as HistoryPlaybackReady;
+    expect((result.args as OfflineVideoPlaybackArgs).recentCacheId, id);
+    cache.enabled = false;
+    expect(await service.open(history), isA<HistoryPlaybackUnavailable>());
+    expect(cache.calls, 1);
+    cache.enabled = true;
+    final token = RuleCancelToken();
+    cache.onRead = () => token.cancel();
+    expect(await service.open(history, cancelToken: token),
+        isA<HistoryPlaybackUnavailable>());
+    cache.onRead = () => rule.enabled = false;
+    expect(await service.open(history), isA<HistoryPlaybackUnavailable>());
+    expect(cache.calls, 3);
+  });
 
   test('history cannot reopen a paused source or request its episode list',
       () async {

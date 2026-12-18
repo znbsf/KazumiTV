@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/app_module.dart';
+import 'package:kazumi/pages/init_page.dart';
+import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/app_widget.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/settings/theme_provider.dart';
@@ -19,7 +21,6 @@ import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/pages/error/storage_error_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:kazumi/utils/device.dart';
-import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/performance/tv_performance_probe.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -27,6 +28,7 @@ import 'package:kazumi/navigation.dart';
 import 'package:kazumi/services/phone_keyboard.dart';
 
 void main() async {
+  final startup = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
@@ -38,7 +40,9 @@ void main() async {
       await rootBundle.loadString('assets/licenses/media-kit-native.txt'),
     );
   });
-  MediaKit.ensureInitialized();
+  // On Android the media helper can wait synchronously for JNI registration.
+  // Neither playback nor WebView parsing is required to show the library.
+  if (!Platform.isAndroid) MediaKit.ensureInitialized();
   await TvMode.initialize();
   TvPerformanceProbe.initialize();
   if (TvMode.enabled) {
@@ -61,9 +65,14 @@ void main() async {
     ));
   }
 
-  // Probe in parallel with storage; parser selection still waits for readiness.
-  final webViewReady = WebViewFeatureService.initialize();
-
+  if (TvMode.enabled) {
+    debugPrint('KazumiStartup storage');
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: const StartupView(message: '正在打开本地资料库'),
+    ));
+  }
   try {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
@@ -119,11 +128,14 @@ void main() async {
   if (Platform.isWindows) {
     SystemProxyService.init();
   }
-  await webViewReady;
   unawaited(MeteredNetworkService.refresh());
   ProxyManager.applyProxy();
   if (GStorage.getSetting(SettingsKeys.enableBangumiProxy)) {
     unawaited(BangumiMirrorFeed.instance.refresh());
+  }
+  if (TvMode.enabled) {
+    debugPrint('KazumiStartup runApp');
+    KazumiLogger().i('Startup: storage ready ${startup.elapsedMilliseconds}ms');
   }
   runApp(
     ModularApp(
@@ -139,6 +151,7 @@ void main() async {
   );
   if (Platform.isAndroid && TvMode.enabled) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint('KazumiStartup firstFrame');
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(PhoneKeyboard.instance.restore());
       } else {

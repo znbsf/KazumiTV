@@ -179,7 +179,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
       final secondary = TextButton(
         style: TextButton.styleFrom(
           minimumSize: const Size(88, 56),
-          foregroundColor: theme.colorScheme.onSurfaceVariant,
+          // On TV, let the theme pair the focus fill with its matching ink.
+          foregroundColor:
+              TvMode.enabled ? null : theme.colorScheme.onSurfaceVariant,
         ),
         onPressed: _installingBundled
             ? null

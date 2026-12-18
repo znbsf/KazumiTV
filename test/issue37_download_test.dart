@@ -8,6 +8,7 @@ import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/services/download/download_manager.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:logger/logger.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
@@ -16,6 +17,8 @@ class Paths extends PathProviderPlatform {
   final String path;
   @override
   Future<String?> getApplicationSupportPath() async => path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
 }
 
 class Adapter implements HttpClientAdapter {
@@ -54,6 +57,34 @@ Future<void> until(bool Function() predicate) async {
 }
 
 void main() {
+  late Directory root;
+  test('API 10 downloads the segments without refetching the non-GET manifest',
+      () async {
+    final dir = await Directory('${root.path}/response-hls').create();
+    final adapter =
+        Adapter((_) async => ResponseBody.fromString('SEGMENT', 200));
+    DioFactory.downloadDio.httpClientAdapter = adapter;
+    final playlist = await ResponsePlaylist.save(
+        '#EXTM3U\n#EXTINF:10,\npart.ts\n#EXT-X-ENDLIST\n',
+        'https://fixture.invalid/series/manifest');
+    final manager = DownloadManager();
+    final ep = episode(dir.path);
+    await manager.enqueue(DownloadRequest(
+        recordKey: 'api10',
+        bangumiId: 1,
+        pluginName: 'synthetic',
+        episodeNumber: 1,
+        m3u8Url: playlist,
+        httpHeaders: {},
+        adBlockerEnabled: false,
+        episode: ep));
+    await until(() => !manager.isDownloading('api10', 1));
+    expect(ep.status, DownloadStatus.completed);
+    expect(ep.networkM3u8Url, isEmpty);
+    expect(adapter.requests.single.uri.toString(),
+        'https://fixture.invalid/series/part.ts');
+    expect(await File('${dir.path}/seg_00000.ts').readAsString(), 'SEGMENT');
+  });
   test('HLS cancellation drains old workers before immediate retry', () async {
     final dir = await Directory.systemTemp.createTemp('kazumi_hls_cancel_');
     final late = Completer<ResponseBody>();
@@ -90,7 +121,6 @@ void main() {
     }
   });
   TestWidgetsFlutterBinding.ensureInitialized();
-  late Directory root;
   late PathProviderPlatform previous;
   setUpAll(() async {
     Logger.level = Level.off;

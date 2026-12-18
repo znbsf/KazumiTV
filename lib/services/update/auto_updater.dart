@@ -219,6 +219,11 @@ class AutoUpdater {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (updateInfo.tvAsset case final asset?) ...[
+                  Text(
+                      '${asset.gecko ? "增强版 · GeckoView" : "标准版"} · ${asset.abi} · ${(asset.size / 1048576).toStringAsFixed(1)} MiB'),
+                  const SizedBox(height: 8),
+                ],
                 Text(updateInfo.description),
                 if (updateInfo.publishedAt.isNotEmpty) ...[
                   const SizedBox(height: 8),

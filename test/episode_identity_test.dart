@@ -178,7 +178,7 @@ void main() {
     const baseUrl = 'https://example.test';
     final candidates = episodeIdentitiesForRoad(road, baseUrl: baseUrl);
     expect(candidates, hasLength(2));
-    expect(candidates.first.pageUrl, 'https://example.test/ep/1');
+    expect(candidates.first.pageUrl, 'https://example.test/ep/1/');
     expect(
       matchingEpisodeIdentity(
         episode('renamed title', 'https://example.test/ep/1'),

@@ -223,7 +223,11 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
         IconButton.filledTonal(
             tooltip: '刷新规则列表',
             onPressed: _loading ? null : _refresh,
-            icon: const Icon(Icons.refresh_rounded)),
+            icon: _loading
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh_rounded)),
       ]),
       if (_loading && total > 0)
         const Padding(

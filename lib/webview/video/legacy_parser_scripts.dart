@@ -55,7 +55,7 @@ const _script = r'''
       return anchor.href;
     } catch (e) { return src; }
   }
-  function emit(handler, src, win) {
+  function emit(handler, src, win, playlist) {
     if (!state.active || !src || isAd(src)) return;
     src = absolute(src, win);
     if (!/^https?:\/\//i.test(src)) return;
@@ -63,11 +63,12 @@ const _script = r'''
     if (state.sent[key]) return;
     var bridge = window.flutter_inappwebview;
     if (!bridge || !bridge.callHandler) {
-      state.pending[key] = [handler, src];
+      state.pending[key] = [handler, src, playlist];
       return;
     }
     state.sent[key] = true;
-    bridge.callHandler(handler, src, session);
+    if (playlist) bridge.callHandler(handler, src, session, playlist);
+    else bridge.callHandler(handler, src, session);
   }
   function scanVideo(video, win) {
     // currentSrc includes URLs assigned through the DOM property, including
@@ -80,17 +81,37 @@ const _script = r'''
       if (src && src.indexOf('blob:') !== 0) emit('VideoBridgeDebug', src, win);
     }
   }
+  function playlistReply(src, win, method, text) {
+    if (!state.active || typeof text !== 'string' || !/^\s*#EXTM3U(?:\s|$)/.test(text)) return;
+    // Non-GET manifests cannot be requested again by the player as GET.
+    // Forward only the response playlist, never the request or its headers.
+    if (!method || method === 'GET') emit('VideoBridgeDebug', src, win);
+    else if (text.length <= 2097152) emit('VideoBridgeDebug', src, win, text);
+  }
   function hookNetwork(win) {
     if (state.iframeOnly) return;
     if (win.Response && win.Response.prototype.text) {
+      var methods = new WeakMap();
+      if (typeof win.fetch === 'function') {
+        var originalFetch = win.fetch;
+        var fetchHook = function (input, init) {
+          var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+          return originalFetch.apply(this, arguments).then(function (response) {
+            methods.set(response, method);
+            return response;
+          });
+        };
+        win.fetch = fetchHook;
+        state.hooks.push(function () {
+          if (win.fetch === fetchHook) win.fetch = originalFetch;
+        });
+      }
       var proto = win.Response.prototype;
       var originalText = proto.text;
       var textHook = function () {
         var response = this;
         return originalText.call(response).then(function (text) {
-          if (typeof text === 'string' && /^\s*#EXTM3U/.test(text)) {
-            emit('VideoBridgeDebug', response.url, win);
-          }
+          playlistReply(response.url, win, methods.get(response), text);
           return text;
         });
       };
@@ -105,6 +126,7 @@ const _script = r'''
       var openHook = function () {
         var xhr = this;
         xhr.__kazumiRequestUrl = arguments[1];
+        xhr.__kazumiMethod = String(arguments[0]).toUpperCase();
         // Reusing an XHR must not accumulate one listener per open().
         if (xhr.__kazumiLoadHandlerState !== state) {
           if (xhr.__kazumiLoadHandler) {
@@ -113,9 +135,7 @@ const _script = r'''
           xhr.__kazumiLoadHandlerState = state;
           xhr.__kazumiLoadHandler = function () {
             try {
-              if (/^\s*#EXTM3U/.test(xhr.responseText)) {
-                emit('VideoBridgeDebug', xhr.responseURL || xhr.__kazumiRequestUrl, win);
-              }
+              playlistReply(xhr.responseURL || xhr.__kazumiRequestUrl, win, xhr.__kazumiMethod, xhr.responseText);
             } catch (e) {}
           };
           listen(xhr, 'load', xhr.__kazumiLoadHandler);
@@ -182,7 +202,7 @@ const _script = r'''
     state.pending = {};
     for (var key in pending) {
       if (Object.prototype.hasOwnProperty.call(pending, key)) {
-        emit(pending[key][0], pending[key][1], window);
+        emit(pending[key][0], pending[key][1], window, pending[key][2]);
       }
     }
     scanDocument(window);

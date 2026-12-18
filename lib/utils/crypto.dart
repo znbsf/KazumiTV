@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:kazumi/utils/bangumi_mirror_credentials.dart';
@@ -28,8 +29,11 @@ String generateBangumiMirrorSearchSignature({
   return base64Encode(digest.bytes);
 }
 
-Future<String> calculateFileHash(File file) async {
-  final bytes = await file.readAsBytes();
-  final digest = sha256.convert(bytes);
-  return digest.toString();
+Future<String> calculateFileHash(File file) {
+  // A Gecko APK can exceed 100 MiB. Bound memory and keep the TV responsive.
+  final path = file.path;
+  return Isolate.run(() async {
+    final digest = await sha256.bind(File(path).openRead()).single;
+    return digest.toString();
+  });
 }

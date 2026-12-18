@@ -7,6 +7,7 @@ import 'package:kazumi/services/video_source/resolved_source_cache.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/pages/video/parser_notice.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/pages/history/history_controller.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
@@ -953,7 +954,7 @@ abstract class _VideoPageController with Store implements Disposable {
       currentPlugin.name,
       currentPlugin.baseUrl,
       resolvedEpisode.roadIndex,
-      url,
+      episodeUrlKey(url),
       adBlocker
     ]);
     var cached = await _recentCache.find(identity);
@@ -962,7 +963,7 @@ abstract class _VideoPageController with Store implements Disposable {
       return;
     }
     _cacheLease = cached;
-    _videoSourceService ??= WebViewVideoSourceService();
+    _videoSourceService ??= playbackResolver();
 
     await _logSubscription?.cancel();
     _logSubscription = _videoSourceService!.onLog.listen((log) {
@@ -1117,6 +1118,8 @@ abstract class _VideoPageController with Store implements Disposable {
         _failLoading('视频已解析，但播放器加载失败。请重试当前集或更换线路');
         _playbackSessions.cancel();
       }
+    } on VideoSourceRejectedException catch (e) {
+      if (!session.isStale) _failLoading(e.message);
     } on VideoSourceTimeoutException {
       if (session.isStale) {
         return;

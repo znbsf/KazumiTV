@@ -159,15 +159,31 @@ class GStorage {
     Hive.registerAdapters();
 
     // Open without destructive automatic recovery.
-    favorites = await _openBoxSafe<BangumiItem>('favorites');
-    collectibles = await _openBoxSafe<CollectedBangumi>('collectibles');
-    histories = await _openBoxSafe<History>('histories');
-    _setting = await _openBoxSafe<dynamic>('setting');
-    collectChanges =
-        await _openBoxSafe<CollectedBangumiChange>('collectchanges');
-    shieldList = await _openBoxSafe<String>('shieldList');
-    searchHistory = await _openBoxSafe<SearchHistory>('searchHistory');
-    downloads = await _openBoxSafe<DownloadRecord>('downloads');
+    // Overlap independent opens in pairs, bounding concurrent file decoding.
+    final settingsBoxes = await (
+      _openBoxSafe<dynamic>('setting'),
+      _openBoxSafe<BangumiItem>('favorites'),
+    ).wait;
+    _setting = settingsBoxes.$1;
+    favorites = settingsBoxes.$2;
+    final collectionBoxes = await (
+      _openBoxSafe<CollectedBangumi>('collectibles'),
+      _openBoxSafe<String>('shieldList'),
+    ).wait;
+    collectibles = collectionBoxes.$1;
+    shieldList = collectionBoxes.$2;
+    final historyBoxes = await (
+      _openBoxSafe<History>('histories'),
+      _openBoxSafe<SearchHistory>('searchHistory'),
+    ).wait;
+    histories = historyBoxes.$1;
+    searchHistory = historyBoxes.$2;
+    final downloadBoxes = await (
+      _openBoxSafe<DownloadRecord>('downloads'),
+      _openBoxSafe<CollectedBangumiChange>('collectchanges'),
+    ).wait;
+    downloads = downloadBoxes.$1;
+    collectChanges = downloadBoxes.$2;
   }
 
   static Future<Box<T>> _openBoxSafe<T>(String boxName) async {
@@ -310,7 +326,21 @@ class GStorage {
         ));
   }
 
+  // Ignore old parser results even if the user toggles twice during a load.
+  static int _parserPreferenceRevision = 0;
+  static int get parserPreferenceRevision => _parserPreferenceRevision;
+
   static Future<void> putSetting<T>(SettingKey<T> key, T value) async {
+    if (key == SettingsKeys.preferGecko &&
+        value != getSetting(SettingsKeys.preferGecko)) {
+      _parserPreferenceRevision++;
+      await _setting.putAll({
+        key.name: value,
+        SettingsKeys.parserFallbacks.name:
+            SettingsKeys.parserFallbacks.defaultValue,
+      });
+      return;
+    }
     await _setting.put(key.name, value);
   }
 
@@ -346,6 +376,7 @@ class GStorage {
   }
 
   static Future<void> resetPlayerSettings() async {
+    _parserPreferenceRevision++;
     await resetSettings(SettingsKeys.byGroup(SettingGroup.player));
   }
 

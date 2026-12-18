@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:kazumi/services/video_source/response_playlist.dart';
+import 'package:kazumi/utils/episode_url.dart';
+import 'package:kazumi/services/platform/tv_mode.dart';
 import 'package:kazumi/services/download/download_danmaku_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 import 'dart:convert';
@@ -45,6 +48,7 @@ abstract class _DownloadController with Store {
   final List<_ResolveRequest> _resolveQueue = [];
   final Map<String, VideoSourceResolverLease> _activeResolveLeases = {};
   bool _isBackgroundServiceInitialized = false;
+  Future<void>? _backgroundReady;
 
   Future<void>? _initialization;
   Future<void> init() => _initialization ??= _initialize();
@@ -78,7 +82,8 @@ abstract class _DownloadController with Store {
     await _migrateDanmakuDataToFiles();
 
     _downloadManager.onProgress = _onDownloadProgress;
-    await _initBackgroundService();
+    // TV does not need a foreground service until an actual download starts.
+    if (!TvMode.enabled) await _initBackgroundService();
   }
 
   /// 启动时将所有旧 Hive danmakuData 迁移到独立文件并清空 Hive 字段
@@ -228,6 +233,9 @@ abstract class _DownloadController with Store {
   Future<void> _startBackgroundServiceIfNeeded() async {
     if (!_backgroundService.isSupported || _backgroundService.isRunning) return;
 
+    await (_backgroundReady ??= _initBackgroundService().whenComplete(() {
+      _backgroundReady = null;
+    }));
     final started = await _backgroundService.startService();
     if (started) {
       KazumiLogger().i('DownloadController: background service started');
@@ -538,8 +546,9 @@ abstract class _DownloadController with Store {
             );
 
         if (episodePageUrl.isNotEmpty) {
+          final urlKey = episodeUrlKey(episodePageUrl);
           for (final entry in record.episodes.entries) {
-            if (entry.value.episodePageUrl == episodePageUrl) {
+            if (episodeUrlKey(entry.value.episodePageUrl) == urlKey) {
               KazumiLogger().i(
                   'DownloadController: episode URL already exists at position ${entry.key}, skipping');
               return;
@@ -688,7 +697,8 @@ abstract class _DownloadController with Store {
 
       if (freshEpisode.status != DownloadStatus.resolving) return;
 
-      freshEpisode.networkM3u8Url = m3u8Url;
+      freshEpisode.networkM3u8Url =
+          ResponsePlaylist.isTemporary(m3u8Url) ? '' : m3u8Url;
       freshEpisode.status = DownloadStatus.downloading;
       await _repository.updateEpisode(
           request.recordKey, request.episodeNumber, freshEpisode);

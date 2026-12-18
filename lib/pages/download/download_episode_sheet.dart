@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:scrollview_observer/scrollview_observer.dart';
 
+import 'package:kazumi/utils/episode_url.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/modules/download/download_module.dart';
@@ -57,7 +58,7 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
             entry.value.status == DownloadStatus.downloading ||
             entry.value.status == DownloadStatus.pending) {
           if (entry.value.episodePageUrl.isNotEmpty) {
-            downloadedUrls.add(entry.value.episodePageUrl);
+            downloadedUrls.add(episodeUrlKey(entry.value.episodePageUrl));
           }
         }
       }
@@ -70,7 +71,9 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
     final downloadedUrls = _collectDownloadedUrls();
     final selectableEpisodes = <int>[
       for (int i = 1; i <= episodeCount; i++)
-        if (!downloadedUrls.contains(currentRoadData.data[i - 1])) i,
+        if (!downloadedUrls
+            .contains(episodeUrlKey(currentRoadData.data[i - 1])))
+          i,
     ];
     final downloadedCount = episodeCount - selectableEpisodes.length;
     final allSelected = selectableEpisodes.isNotEmpty &&
@@ -89,7 +92,8 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
               !scrollController.hasClients) {
             return;
           }
-          final index = (playbackEpisode.episode - 1).clamp(0, episodeCount - 1);
+          final index =
+              (playbackEpisode.episode - 1).clamp(0, episodeCount - 1);
           await _observerController.jumpTo(
             index: index,
             isFixedHeight: true,
@@ -121,7 +125,8 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
                 itemBuilder: (context, index) {
                   final episodeNumber = index + 1;
                   final episodeUrl = currentRoadData.data[index];
-                  final isDownloaded = downloadedUrls.contains(episodeUrl);
+                  final isDownloaded =
+                      downloadedUrls.contains(episodeUrlKey(episodeUrl));
                   final isSelected = _selectedEpisodes.contains(episodeNumber);
                   return _EpisodeTile(
                     identifier: currentRoadData.identifier[index],

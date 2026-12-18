@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:kazumi/services/video_source/response_playlist.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/request/clients/download_http_client.dart';
 import 'package:kazumi/request/core/network_exception.dart';
@@ -402,12 +403,15 @@ class DownloadManager implements IDownloadManager {
 
       _checkTask(task);
       episode.status = DownloadStatus.downloading;
-      episode.networkM3u8Url = m3u8Url;
+      episode.networkM3u8Url =
+          ResponsePlaylist.isTemporary(m3u8Url) ? '' : m3u8Url;
       _notifyProgress(task.recordKey, task.episodeNumber, episode);
 
       String m3u8Content;
       try {
-        m3u8Content = await _fetchM3u8(m3u8Url, httpHeaders, task.cancelToken);
+        m3u8Content = ResponsePlaylist.isTemporary(m3u8Url)
+            ? await ResponsePlaylist.read(m3u8Url)
+            : await _fetchM3u8(m3u8Url, httpHeaders, task.cancelToken);
       } on _NotM3u8Exception {
         KazumiLogger().i(
           'DownloadManager: URL is not M3U8, falling back to direct file download '
